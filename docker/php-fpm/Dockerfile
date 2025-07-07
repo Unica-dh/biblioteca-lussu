@@ -1,20 +1,31 @@
-FROM php:8.3-fpm
+FROM php:8.2-fpm
+
+WORKDIR /var/www/html/app
 
 RUN apt-get update && apt-get install -y \
-    libpng-dev \
     libjpeg-dev \
-    libfreetype6-dev \
+    libpng-dev \
+    libwebp-dev \
+    libfreetype-dev \
     libzip-dev \
+    libicu-dev \
+    libxml2-dev \
     libonig-dev \
-    zip \
+    libxslt1-dev \
     unzip \
-    && docker-php-ext-configure gd --with-freetype --with-jpeg \
-    && docker-php-ext-install gd pdo pdo_mysql mbstring zip opcache
+    git \
+    pkg-config \
+    && docker-php-ext-configure gd --enable-gd --with-freetype --with-jpeg --with-webp \
+    && docker-php-ext-install -j$(nproc) gd pdo pdo_mysql mbstring zip intl opcache \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
 
 RUN mkdir -p /var/log/php-fpm && chown -R www-data:www-data /var/log/php-fpm
 
 COPY opcache.ini /usr/local/etc/php/conf.d/opcache.ini
 COPY php-fpm.conf /usr/local/etc/php-fpm.d/www.conf
+
+COPY --from=composer:2 /usr/bin/composer /usr/local/bin/
 
 EXPOSE 9000
 CMD ["php-fpm"]
