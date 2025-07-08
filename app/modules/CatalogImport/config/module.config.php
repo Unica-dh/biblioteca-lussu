@@ -1,10 +1,5 @@
 <?php
 return [
-    'service_manager' => [
-        'factories' => [
-            'CatalogImport\Service\Importer\CatalogImporter' => 'CatalogImport\Service\Importer\CatalogImporterFactory',
-        ],
-    ],
     'controllers' => [
         'invokables' => [
             'CatalogImport\Controller\Index' => 'CatalogImport\Controller\IndexController',
@@ -35,7 +30,7 @@ return [
     'navigation' => [
         'AdminModule' => [
             [
-                'label' => 'Catalog Import',
+                'label' => 'Importa Catalogo',
                 'route' => 'admin/catalog-import',
                 'resource' => 'CatalogImport\Controller\Index',
                 'privilege' => 'index',
@@ -43,14 +38,14 @@ return [
             ],
         ],
     ],
-    'csv_import_importers' => [
-        'factories' => [
-            'catalog' => 'CatalogImport\Service\Importer\CatalogImporterFactory',
-        ],
-    ],
     'view_manager' => [
         'template_path_stack' => [
             dirname(__DIR__) . '/view',
+        ],
+    ],
+    'view_helpers' => [
+        'invokables' => [
+            'getMaxFileSize' => 'CatalogImport\View\Helper\GetMaxFileSize',
         ],
     ],
 ];
