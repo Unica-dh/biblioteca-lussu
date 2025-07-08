@@ -1,0 +1,92 @@
+<?php
+$escape = $this->plugin('escapeHtml');
+$form->prepare();
+?>
+
+<?php echo $this->pageTitle('Import Catalog', 1, 'Catalog Import'); ?>
+
+<div id="page-actions">
+    <?php echo $this->hyperlink($this->translate('Back to imports'), $this->url('admin/csv-import')); ?>
+</div>
+
+<?php echo $this->form()->openTag($form); ?>
+<fieldset id='page-actions'>
+    <button type="submit" name="submit" class="primary"><?php echo $this->translate('Import'); ?></button>
+</fieldset>
+
+<fieldset>
+    <legend><?php echo $this->translate('Import Catalog Data'); ?></legend>
+    <p><?php echo $this->translate('Upload a CSV file containing catalog data. The first row should contain column headers.'); ?></p>
+    
+    <div class="field">
+        <div class="field-meta">
+            <label for="csv-import-file"><?php echo $this->translate('CSV File'); ?></label>
+            <div class="field-description">
+                <?php echo $this->translate('Select a CSV file to import.'); ?>
+            </div>
+        </div>
+        <div class="inputs">
+            <?php echo $this->formFile($form->get('csv_import')->get('file')); ?>
+        </div>
+    </div>
+    
+    <div class="field">
+        <div class="field-meta">
+            <label for="resource-type"><?php echo $this->translate('Resource Type'); ?></label>
+            <div class="field-description">
+                <?php echo $this->translate('Select the type of resource to create.'); ?>
+            </div>
+        </div>
+        <div class="inputs">
+            <select name="resource_type" id="resource-type">
+                <option value="items" selected="selected"><?php echo $this->translate('Items'); ?></option>
+            </select>
+        </div>
+    </div>
+    
+    <div class="field">
+        <div class="field-meta">
+            <label for="item-set"><?php echo $this->translate('Item Set'); ?></label>
+            <div class="field-description">
+                <?php echo $this->translate('Optional. Import items into this item set.'); ?>
+            </div>
+        </div>
+        <div class="inputs">
+            <?php 
+            echo $this->formSelect([
+                'name' => 'item_set_id',
+                'id' => 'item-set',
+                'options' => [
+                    'label' => 'Item Set',
+                    'empty_option' => 'Select item set...',
+                    'value_options' => $this->api()->search('item_sets', [], ['returnScalar' => 'title'])->getContent(),
+                ],
+            ]);
+            ?>
+        </div>
+    </div>
+</fieldset>
+
+<?php echo $this->form()->closeTag(); ?>
+
+<style>
+.field {
+    margin-bottom: 1.5em;
+}
+.field-meta {
+    margin-bottom: 0.5em;
+}
+.field-meta label {
+    font-weight: bold;
+}
+.field-description {
+    color: #666;
+    font-size: 0.9em;
+}
+.inputs {
+    margin-left: 1em;
+}
+#page-actions {
+    margin-bottom: 1.5em;
+}
+</style>

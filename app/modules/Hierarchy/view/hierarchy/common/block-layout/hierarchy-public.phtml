@@ -1,6 +1,11 @@
 <?php
 use Omeka\Api\Exception\NotFoundException;
 $this->headLink()->appendStylesheet($this->assetUrl('css/hierarchy.css', 'Hierarchy'));
+$siteItemSets = $this->currentSite()->siteItemSets();
+$siteItemSetArray = array();
+foreach ($siteItemSets as $siteItemSet) {
+    $siteItemSetArray[] = $siteItemSet->itemSet()->id();
+}
 ?>
 <div class="hierarchy-filters">
     <?php
@@ -14,24 +19,31 @@ $this->headLink()->appendStylesheet($this->assetUrl('css/hierarchy.css', 'Hierar
     }
     ?>
     <ul class="hierarchy-list">
-        <?php $iterate = function ($groupings) use (&$iterate, $allGroupings, $valueLang) {
+        <?php $iterate = function ($groupings) use (&$iterate, $allGroupings, $valueLang, $siteItemSetArray) {
             foreach ($groupings as $grouping) {
-                $groupingName = $grouping['data']['label'] ?: $this->translate('[Untitled]');
                 $groupingSet = $grouping['data']['itemSet'];
                 $groupingID = $grouping['data']['groupingID'];
                 if (empty($groupingSet)) {
+                    $groupingName = $grouping['data']['label'] ?: $this->translate('[Untitled]');
                     // Show (combined child) itemSet count if hierarchy_show_count checked in config
                     $groupingObject = $this->api()->read('hierarchy_grouping', $groupingID)->getContent();
-                    $itemSetCount = $this->siteSetting('hierarchy_show_count') ? $this->hierarchyHelper()->itemSetCount($groupingObject, $allGroupings) : '';
+                    $itemSetCount = $this->hierarchyHelper()->itemSetCount($groupingObject, $allGroupings);
+                    $itemSetShow = $this->siteSetting('hierarchy_show_count') ? $itemSetCount : '';
                     if ($itemSetCount != null) {
-                        echo '<li>' . $this->hyperlink($groupingName, $this->url('site/hierarchy', ['site-slug' => $this->currentSite()->slug(), 'grouping-id' => $groupingID])) . $itemSetCount;
-                    } else if (!empty($groupingName)) {
+                        echo '<li>' . $this->hyperlink($groupingName, $this->url('site/hierarchy', ['site-slug' => $this->currentSite()->slug(), 'grouping-id' => $groupingID])) . $itemSetShow;
+                    } else if ($grouping['data']['label'] == 'privateHGset') {
+                        echo '<li>' . $groupingName . ' (Private)';
+                    } else {
                         // Print groupings without assigned itemSet
                         echo '<li>' . $groupingName;
                     }
                 } else {
                     try {
                         $itemSet = $this->api()->read('item_sets', $groupingSet)->getContent();
+                        // Ignore item sets not assigned to site
+                        if ($siteItemSetArray && !in_array($itemSet->id(), $siteItemSetArray)) {
+                            throw new NotFoundException;
+                        }
                         // Show itemSet count if hierarchy_show_count checked in config
                         $groupingObject = $this->api()->read('hierarchy_grouping', $groupingID)->getContent();
                         $itemSetCount = $this->siteSetting('hierarchy_show_count') ? $this->hierarchyHelper()->itemSetCount($groupingObject, $allGroupings) : '';
@@ -42,9 +54,8 @@ $this->headLink()->appendStylesheet($this->assetUrl('css/hierarchy.css', 'Hierar
                         }
                     } catch (NotFoundException $e) {
                         // Print groupings without assigned itemSet
-                        if (!empty($groupingName)) {
-                            echo '<li>' . $groupingName . '</li>';
-                        }
+                        $groupingName = $grouping['data']['label'] ? $grouping['data']['label'] . $this->translate(' (Private)') : $this->translate('[Untitled] (Private)');
+                        echo '<li>' . $groupingName;
                     }
                 }
                 if (isset($grouping['children'])) {

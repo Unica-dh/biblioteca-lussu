@@ -1,8 +1,13 @@
 <?php
 return [
     'logger' => [
-        'log' => false,
-        'priority' => \Laminas\Log\Logger::NOTICE,
+        'log' => true,
+        'priority' => \Laminas\Log\Logger::DEBUG,
+    ],
+    'errors' => [
+        'reporting' => E_ALL,
+        'display' => 1,
+        'log' => true,
     ],
     'http_client' => [
         'sslcapath' => null,

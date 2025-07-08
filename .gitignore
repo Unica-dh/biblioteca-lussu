@@ -2,3 +2,5 @@
 ./.data
 .data
 app/vendor
+app/logs/*.log
+!app/logs/.gitkeep

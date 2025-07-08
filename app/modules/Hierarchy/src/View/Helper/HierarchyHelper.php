@@ -2,6 +2,7 @@
 namespace Hierarchy\View\Helper;
 
 use Laminas\Form\View\Helper\AbstractHelper;
+use Omeka\Mvc\Exception;
 use Omeka\Form\Element as OmekaElement;
 use Laminas\Form\Element;
 use Laminas\Form\Form;
@@ -105,7 +106,7 @@ class HierarchyHelper extends AbstractHelper
                     } catch (\Exception $e) {
                         // Catch and ignore private itemSets
                         $nodeText = $grouping->getLabel() ? $grouping->getLabel() . $itemSetCount : $itemSetCount;
-                        $groupingItemSet = '';
+                        $groupingItemSet = 'privateHGset';
                     }
                 } else {
                     $nodeText = $grouping->getLabel() ? $grouping->getLabel() . $itemSetCount : $itemSetCount;
@@ -129,7 +130,6 @@ class HierarchyHelper extends AbstractHelper
                     $prevNode = $childNode;
                     $childNode = true;
                     $childCount = count($childArray);
-                    $childCount--;
                     $jstreeNodes[$key]['children'] = $iterate($childArray);
                     $childNode = $prevNode;
                 } elseif ($childCount >= 1) {
@@ -150,10 +150,26 @@ class HierarchyHelper extends AbstractHelper
         $view = $this->getView();
 
         $itemSetArray = $this->getChildItemsets($currentGrouping, $allGroupings);
+
         $itemCount = 0;
-        foreach ($itemSetArray as $itemSet) {
-            $itemCount += isset($itemSet) ? $itemSet->itemCount() : 0;
+
+        if (!$itemSetArray) {
+            $resourceArray = array();
+        } else {
+            $resourceArray = array();
+            foreach ($itemSetArray as $itemSet) {
+                $response = $view->api()
+                ->search('items', [
+                    'item_set_id' => $itemSet->id(),
+                ]);
+                foreach ($response->getContent() as $itemSetResource) {
+                    $resourceArray[] = $itemSetResource->id();
+                }
+            }
         }
+
+        $resourceArray = array_unique($resourceArray);
+        $itemCount = count($resourceArray);
 
         if ($itemCount == 0) {
             // Hide count if 0 items returned
@@ -169,12 +185,25 @@ class HierarchyHelper extends AbstractHelper
     {
         $view = $this->getView();
         $itemSetArray = array();
+        $this->siteItemSetArray = array();
+
+        if ($view->currentSite()) {
+            $siteItemSets = $view->currentSite()->siteItemSets();
+            $siteItemSetArray = array();
+            foreach ($siteItemSets as $siteItemSet) {
+                $this->siteItemSetArray[] = $siteItemSet->itemSet()->id();
+            }
+        }
 
         // Gather all 'child' itemSets if hierarchy_group_resources checked in site config OR if called from admin side
         if ($view->status()->isAdminRequest() || $view->siteSetting('hierarchy_group_resources')) {
             $iterate = function ($currentGrouping) use ($view, $allGroupings, &$iterate, &$itemSetArray) {
                 if ($currentGrouping->getItemSet()) {
                     try {
+                        // Ignore item sets not assigned to site
+                        if ($this->siteItemSetArray && !in_array($currentGrouping->getItemSet()->id(), $this->siteItemSetArray)) {
+                            throw new Exception\NotFoundException;
+                        }
                         $itemSet = $currentGrouping->getItemSet() ? $view->api()->read('item_sets', $currentGrouping->getItemSet()->id())->getContent() : null;
                         $itemSetArray[] = $itemSet;
                     } catch (\Exception $e) {
@@ -191,16 +220,22 @@ class HierarchyHelper extends AbstractHelper
             };
             $iterate($currentGrouping);
         } else {
-            try {
-                $itemSet = $currentGrouping->getItemSet() ? $view->api()->read('item_sets', $currentGrouping->getItemSet()->id())->getContent() : null;
-                $itemSetArray[] = $itemSet;
-            } catch (\Exception $e) {
-                // Move on -- itemSet not found or private
+            if ($currentGrouping->getItemSet()) {
+                try {
+                    // Ignore item sets not assigned to site
+                    if ($this->siteItemSetArray && !in_array($currentGrouping->getItemSet()->id(), $this->siteItemSetArray)) {
+                        throw new Exception\NotFoundException;
+                    }
+                    $itemSet = $currentGrouping->getItemSet() ? $view->api()->read('item_sets', $currentGrouping->getItemSet()->id())->getContent() : null;
+                    $itemSetArray[] = $itemSet;
+                } catch (\Exception $e) {
+                    // Move on -- itemSet not found or private
+                }
             }
         }
 
-        // Remove duplicate item sets
-        $itemSetArray = array_unique($itemSetArray, SORT_REGULAR);
+        // Remove duplicate and empty item sets
+        $itemSetArray = array_filter(array_unique($itemSetArray, SORT_REGULAR));
 
         return $itemSetArray;
     }
@@ -215,6 +250,17 @@ class HierarchyHelper extends AbstractHelper
         static $printedGroupings = [];
         static $itemSetCounter = 0;
         $itemSetCounter++;
+
+        if ($view->currentSite()) {
+            $siteItemSets = $view->currentSite()->siteItemSets();
+            $siteItemSetArray = array();
+            foreach ($siteItemSets as $siteItemSet) {
+                $this->siteItemSetArray[] = $siteItemSet->itemSet()->id();
+            }
+        } else {
+            $this->siteItemSetArray = array();
+        }
+
         $iterate = function ($groupings) use ($view, $currentItemSet, $item, $public, $valueLang, &$itemSetCounter, &$iterate, &$allGroupings, &$printedGroupings, &$currentHierarchy, &$childCount) {
             foreach ($groupings as $key => $grouping) {
                 // Continue if grouping has already been printed
@@ -233,7 +279,6 @@ class HierarchyHelper extends AbstractHelper
                     }
                     echo '<ul class="hierarchy-list">';
                     // Show label if hierarchy_show_label checked in site config OR if called from admin side
-
                     $allGroupings = $this->getView()->api()->search('hierarchy_grouping', ['hierarchy' => $currentHierarchy, 'sort_by' => 'position'])->getContent();
                     $iterate($allGroupings, $currentItemSet);
                     continue;
@@ -252,14 +297,19 @@ class HierarchyHelper extends AbstractHelper
 
                 if ($grouping->getItemSet()) {
                     try {
+                        // Ignore item sets not assigned to site
+                        if (!empty($this->siteItemSetArray) && !in_array($grouping->getItemSet()->id(), $this->siteItemSetArray)) {
+                            throw new Exception\NotFoundException;
+                        }
                         // If no grouping label, show itemSet title as grouping heading
-                        $groupingLabel = $grouping->getLabel() ?: $grouping->getItemSet()->displayTitle(null, $valueLang);
+                        $displayTitle = $grouping->getItemSet()->displayTitle(null, $valueLang);
+                        $groupingLabel = $grouping->getLabel() ?: $displayTitle;
                     } catch (\Exception $e) {
                         // itemSet not found or private
-                        $groupingLabel = $grouping->getLabel() ?: $view->translate('Private');
+                        $groupingLabel = $grouping->getLabel() ? $grouping->getLabel() . $view->translate(' (Private)') : $view->translate('[Untitled] (Private)');
                     }
                 } else {
-                    $groupingLabel = $grouping->getLabel() ?: $view->translate('[Untitled]');
+                    $groupingLabel = $grouping->getLabel() ? $grouping->getLabel() : $view->translate('[Untitled]');
                 }
 
                 try {
@@ -268,21 +318,24 @@ class HierarchyHelper extends AbstractHelper
                 } catch (\Exception $e) {
                     // Print groupings without assigned itemSet
                     $itemSet = null;
-                    // Show (combined child) itemSet count if hierarchy_show_count checked in site config OR if called from admin side
+                    // Show (combined child) itemSet count if called from admin side
                     if ($view->status()->isAdminRequest() || $view->siteSetting('hierarchy_show_count')) {
                         $itemSetCount = $this->itemSetCount($grouping, $allGroupings);
                     } else {
                         $itemSetCount = '';
                     }
+                    // Show itemSet count if hierarchy_show_count checked in config
+                    $itemSetShow = $view->siteSetting('hierarchy_show_count') ? $itemSetCount : '';
 
-                    if ($itemSetCount != null) {
+                    if ($itemSetCount != null && (strpos($groupingLabel, '(Private)') === false)) {
                         if ($public) {
-                            echo '<li>' . $view->hyperlink($groupingLabel, $view->url('site/hierarchy', ['site-slug' => $view->currentSite()->slug(), 'grouping-id' => $grouping->id()])) . $itemSetCount;
+                            echo '<li>' . $view->hyperlink($groupingLabel, $view->url('site/hierarchy', ['site-slug' => $view->currentSite()->slug(), 'grouping-id' => $grouping->id()])) . $itemSetShow;
                         } else {
-                            echo '<li>' . $groupingLabel . $itemSetCount;
+                            // Don't link to hierarchies without items to display (private etc.)
+                            echo '<li>' . $groupingLabel . $itemSetShow;
                         }
                     } else if (!empty($groupingLabel)) {
-                        echo '<li>' . $groupingLabel;
+                         echo '<li>' . $groupingLabel;
                     }
                 }
 
@@ -299,19 +352,24 @@ class HierarchyHelper extends AbstractHelper
                         $itemSetCount = '';
                     }
 
-                    // Bold groupings with current itemSet assigned
-                    if (in_array($grouping->getItemSet()->id(), $itemSetIDArray)) {
-                        if ($public) {
-                            echo '<li><b>' . $view->hyperlink($groupingLabel, $view->url('site/hierarchy', ['site-slug' => $view->currentSite()->slug(), 'grouping-id' => $grouping->id()])) . '</b>' . $itemSetCount;
+                    if ($itemSetCount != null && (strpos($groupingLabel, '(Private)') === false)) {
+                        if (in_array($grouping->getItemSet()->id(), $itemSetIDArray)) {
+                            // Bold groupings with current itemSet assigned
+                            if ($public) {
+                                echo '<li><b>' . $view->hyperlink($groupingLabel, $view->url('site/hierarchy', ['site-slug' => $view->currentSite()->slug(), 'grouping-id' => $grouping->id()])) . '</b>' . $itemSetCount;
+                            } else {
+                                echo '<li><b>' . $itemSet->link($groupingLabel) . '</b>' . $itemSetCount;
+                            }
                         } else {
-                            echo '<li><b>' . $itemSet->link($groupingLabel) . '</b>' . $itemSetCount;
+                            if ($public) {
+                                echo '<li>' . $view->hyperlink($groupingLabel, $view->url('site/hierarchy', ['site-slug' => $view->currentSite()->slug(), 'grouping-id' => $grouping->id()])) . $itemSetCount;
+                            } else {
+                                echo '<li>' . $itemSet->link($groupingLabel) . $itemSetCount;
+                            }
                         }
                     } else {
-                        if ($public) {
-                            echo '<li>' . $view->hyperlink($groupingLabel, $view->url('site/hierarchy', ['site-slug' => $view->currentSite()->slug(), 'grouping-id' => $grouping->id()])) . $itemSetCount;
-                        } else {
-                            echo '<li>' . $itemSet->link($groupingLabel) . $itemSetCount;
-                        }
+                        // Don't link to groupings with item sets not assigned to site
+                        echo '<li>' . $groupingLabel;
                     }
                 }
 
