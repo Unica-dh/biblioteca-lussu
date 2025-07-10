@@ -177,10 +177,12 @@ class IndexController extends AbstractActionController
                     $itemData = $this->processItemRow($data, $currentHierarchy, $itemSets);
     
                     // Aggiungi la gerarchia Dewey
-                    $deweyClass = $data[3] ?? $currentHierarchy['dewey']['class'] ?? null;
-                    $deweySubclass = $data[4] ?? $currentHierarchy['dewey']['subclass'] ?? null;
-                    $deweyDivision = $data[5] ?? $currentHierarchy['dewey']['division'] ?? null;
-                    $deweyName = $data[6] ?? $currentHierarchy['dewey']['name'] ?? '';
+                    // Per le righe normali, prendiamo sempre i valori dall'ultimo snodo incontrato
+                    // e li combiniamo con i valori specifici della riga se presenti
+                    $deweyClass = $currentHierarchy['dewey']['class'] ?? null;
+                    $deweySubclass = !empty($data[4]) ? $data[4] : ($currentHierarchy['dewey']['subclass'] ?? null);
+                    $deweyDivision = !empty($data[5]) ? $data[5] : ($currentHierarchy['dewey']['division'] ?? null);
+                    $deweyName = $currentHierarchy['dewey']['name'] ?? '';
                     
                     if ($itemData) {
                         $response = $this->api()->create('items', $itemData);
@@ -188,17 +190,19 @@ class IndexController extends AbstractActionController
                         $imported++;
                         
                         if ($deweyClass) {
-                            $this->logger()->info(sprintf(
-                                'Aggiungo alla gerarchia Dewey - Classe: %s, Sottoclasse: %s, Divisione: %s, Item ID: %d',
-                                $deweyClass . ' | ' . $deweyName,
-                                $deweySubclass ? $deweySubclass . ' | ' . $deweyName : 'Nessuna',
-                                $deweyDivision ?? 'Nessuna',
-                                $item->id()
-                            ));
+                            // Log dettagliato dei valori correnti
+                            $this->logger()->info('=== DEBUG GERARCHIA DEWEY ===');
+                            $this->logger()->info(sprintf('Riga corrente: %s', json_encode($data)));
+                            $this->logger()->info(sprintf('Current Hierarchy: %s', json_encode($currentHierarchy)));
+                            $this->logger()->info(sprintf('Valori utilizzati - Classe: %s, Nome: %s, Sottoclasse: %s, Divisione: %s', 
+                                $deweyClass, $deweyName, $deweySubclass ?? 'null', $deweyDivision ?? 'null'));
                             
                             // Per la gerarchia, usiamo lo stesso formato dei titoli
                             $classTitle = $deweyClass . ' | ' . $deweyName;
                             $subclassTitle = $deweySubclass ? $deweyClass . ' - ' . $deweySubclass . ' | ' . $deweyName : null;
+                            
+                            $this->logger()->info(sprintf('Titoli generati - Classe: %s, Sottoclasse: %s', 
+                                $classTitle, $subclassTitle ?? 'null'));
                             
                             $result = $this->addToDeweyHierarchy(
                                 $classTitle,
@@ -211,6 +215,7 @@ class IndexController extends AbstractActionController
                                 $this->logger()->info('Gerarchia creata con successo');
                             } else {
                                 $this->logger()->err('Errore nella creazione della gerarchia');
+                                $this->logger()->err('Ultimo errore: ' . (error_get_last()['message'] ?? 'Nessun errore'));
                             }
                         }
                     }
