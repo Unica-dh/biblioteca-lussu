@@ -160,13 +160,13 @@ class IndexController extends AbstractActionController
                             null
                         );
 
-                        // $this->addToDeweyHierarchy(
-                        //     $data['dewey_class'],
-                        //     null,
-                        //     $data['dewey_division'] ?? null,
-                        //     $itemSet['id']
-                        // );
-                        
+                        $this->addToDeweyHierarchy(
+                            $data['dewey_class'],
+                            null,
+                            $data['dewey_division'] ?? null,
+                            $itemSet['id']
+                        );
+
                         continue;
                     }
 
@@ -177,13 +177,13 @@ class IndexController extends AbstractActionController
                         $data['dewey_subclass']
                     );
 
-                    // $this->addToDeweyHierarchy(
-                    //     $this->parentClass['id'],
-                    //     $this->parentClass['name'],
-                    //     $data['dewey_subclass'],
-                    //     $data['dewey_division'] ?? null,
-                    //     $itemSet['id']
-                    // );
+                    $this->addToDeweyHierarchy(
+                        $this->parentClass['id'],
+                        $this->parentClass['name'],
+                        $data['dewey_subclass'],
+                        $data['dewey_division'] ?? null,
+                        $itemSet['id']
+                    );
 
                     $this->createItem($data, $itemSet['id']);
                     $imported++;
@@ -281,7 +281,7 @@ class IndexController extends AbstractActionController
         return $itemData;
     }
 
-    protected function addToDeweyHierarchy($class, $subclass = null, $division = null, $itemId)
+    protected function addToDeweyHierarchy($class, $subclass = null, $division = null, $itemSetId)
     {
         try {
             $response = $this->api()->search('hierarchy', ['label' => 'Dewey Classification']);
@@ -299,29 +299,11 @@ class IndexController extends AbstractActionController
             $hierarchyId = is_object($hierarchy) ? $hierarchy->id() : $hierarchy['id'];
             $position = 1;
     
-            $classGroupingId = $this->findOrCreateHierarchyGrouping($hierarchyId, null, $class, $position++);
+            $classGroupingId = $this->findOrCreateHierarchyGrouping($hierarchyId, $itemSetId, null, $class, $position++);
             
-            $currentGroupingId = $classGroupingId;
             if ($subclass) {
-                $currentGroupingId = $this->findOrCreateHierarchyGrouping($hierarchyId, $classGroupingId, $subclass, $position++);
-                
-                if ($division) {
-                    $currentGroupingId = $this->findOrCreateHierarchyGrouping($hierarchyId, $currentGroupingId, $division, $position++);
-                }
+                $this->findOrCreateHierarchyGrouping($hierarchyId, $itemSetId, $classGroupingId, $subclass, $position++);
             }
-
-            $this->logger()->info(sprintf(
-                'Collegamento item %d al gruppo di gerarchia %d (Class: %s, Subclass: %s, Division: %s)',
-                $itemId,
-                $currentGroupingId,
-                $class,
-                $subclass ?? 'nessuna',
-                $division ?? 'nessuna'
-            ));
-            
-            $this->linkItemToGrouping($currentGroupingId, $itemId);
-            
-            $this->logger()->info('Item collegato con successo alla gerarchia');
             
             return true;
             
@@ -332,71 +314,88 @@ class IndexController extends AbstractActionController
         }
     }
 
-    protected function findOrCreateHierarchyGrouping($hierarchyId, $parentGroupingId, $label, $position)
+    protected function findOrCreateHierarchyGrouping($hierarchyId, $itemSetId, $parentGroupingId, $label, $position)
     {
-        $hierarchyId = (int)$hierarchyId;
-        $parentGroupingId = $parentGroupingId ? (int)$parentGroupingId : null;
-        $position = (int)$position;
-        $label = trim((string)$label);
-    
+        $hierarchyId = (int) $hierarchyId;
+        $parentGroupingId = $parentGroupingId !== null && $parentGroupingId !== '' ? (int) $parentGroupingId : null;
+
         $criteria = [
-            'hierarchy' => $hierarchyId,
+            'o:hierarchy' => ['o:id' => $hierarchyId],
             'label' => $label
         ];
-        
-        if ($parentGroupingId) {
-            $criteria['parent_grouping'] = $parentGroupingId;
+        if ($parentGroupingId !== null) {
+            $criteria['o:parent_grouping'] = ['o:id' => $parentGroupingId];
         }
-    
+
         $response = $this->api()->search('hierarchy_grouping', $criteria);
         $content = $response->getContent();
-        
-        if (count($content) > 0) {
-            $grouping = $content[0];
-            return is_object($grouping) ? $grouping->id() : $grouping['id'];
+        $count = count($content);
+        $firstId = null;
+        if ($count > 0) {
+            $obj = $content[0];
+            if (is_object($obj)) {
+                if (method_exists($obj, 'getId')) {
+                    $firstId = $obj->getId();
+                } elseif (method_exists($obj, 'id')) {
+                    $firstId = $obj->id();
+                }
+            } elseif (is_array($obj) && isset($obj['id'])) {
+                $firstId = $obj['id'];
+            }
         }
-    
+
+        if ($firstId) {
+            return $firstId;
+        }
+
         $data = [
-            'o:hierarchy' => ['o:id' => $hierarchyId],
-            'o:label' => $label,
-            'o:position' => $position
+            'hierarchy' => $hierarchyId,
+            'label' => $label,
+            'position' => $position,
+            'item_set' => $itemSetId
         ];
         
-        if ($parentGroupingId) {
-            $data['o:parent_grouping'] = ['o:id' => $parentGroupingId];
+        if ($parentGroupingId !== null) {
+            $data['parent_grouping'] = $parentGroupingId;
         }
-    
+
         try {
             $response = $this->api()->create('hierarchy_grouping', $data);
+            // NON serializzare l'intero oggetto response, logga solo il tipo o l'id se disponibile
             $grouping = $response->getContent();
-
-            return is_object($grouping) ? $grouping->id() : $grouping['id'];
-        } catch (\Exception $e) {
-            throw $e;
+            $groupingId = null;
+            if (is_object($grouping)) {
+                if (method_exists($grouping, 'getId')) {
+                    $groupingId = $grouping->getId();
+                } elseif (method_exists($grouping, 'id')) {
+                    $groupingId = $grouping->id();
+                }
+            } elseif (is_array($grouping) && isset($grouping['id'])) {
+                $groupingId = $grouping['id'];
+            }
+            $this->logger()->info('[DeweyHierarchy][TRACE] Creation response grouping ID: ' . print_r($groupingId, true) . (isset($grouping) ? ', type=' . gettype($grouping) . (is_object($grouping) ? ' (' . get_class($grouping) . ')' : '') : ''));
+            if (!$groupingId) {
+                $this->logger()->err('Creazione grouping fallita, nessun ID.');
+                throw new \RuntimeException('Impossibile creare il grouping della gerarchia');
+            }
+            return $groupingId;
+        } catch (\Throwable $e) {
+            $this->logger()->err('Eccezione durante la creazione grouping: ' . $e->getMessage());
+            // Prova a recuperare il grouping appena creato tramite search
+            $criteria = [
+                'o:hierarchy' => ['o:id' => $hierarchyId],
+                'label' => $label
+            ];
+            if ($parentGroupingId !== null) {
+                $criteria['o:parent_grouping'] = ['o:id' => $parentGroupingId];
+            }
+            $response = $this->api()->search('hierarchy_grouping', $criteria);
+            $content = $response->getContent();
+            if (count($content) > 0) {
+                return $content[0];
+            }
+            throw new \RuntimeException('Impossibile recuperare il grouping della gerarchia dopo la creazione');
         }
-    }
-
-    protected function linkItemToGrouping($groupingId, $itemId)
-    {
-        $criteria = [
-            'item' => $itemId,
-            'hierarchy_grouping' => $groupingId
-        ];
-        $response = $this->api()->search('hierarchy_grouping', $criteria);
-        if (count($response->getContent()) > 0) {
-            return $response->getContent()[0];
-        }
-        $data = [
-            'o:item' => $itemId,
-            'o:hierarchy_grouping' => $groupingId
-        ];
-        $response = $this->api()->create('hierarchy_grouping', $data);
-        $link = $response->getContent();
-        if (!$link) {
-            $this->logger()->err('Collegamento item->grouping fallito: ' . json_encode($response));
-            throw new \RuntimeException('Impossibile collegare l\'item al grouping della gerarchia');
-        }
-        return $link;
     }
 
     protected function getOrCreateItemSet($deweyClass, $deweyName, array &$itemSets, $deweySubclass = null)
