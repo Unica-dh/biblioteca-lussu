@@ -15,6 +15,16 @@ if ((isset($_SERVER['APPLICATION_ENV'])
 
 require 'bootstrap.php';
 
+function dd(...$data)
+{
+    echo '<pre>';
+    foreach ($data as $d) {
+        var_dump($d);
+    }
+    echo '</pre>';
+    die;
+}
+
 try {
     $application = Omeka\Mvc\Application::init(require 'application/config/application.config.php');
     try {

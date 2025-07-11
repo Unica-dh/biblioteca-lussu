@@ -275,6 +275,8 @@ class IndexController extends AbstractActionController
         }
 
         $itemData['o:item_set'] = [['o:id' => $itemSetId]];
+        
+        $this->api()->create('items', $itemData);
 
         return $itemData;
     }

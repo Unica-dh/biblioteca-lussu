@@ -200,6 +200,7 @@ class IndexController extends AbstractActionController
                     $deweyName = $currentHierarchy['dewey']['name'] ?? '';
                     
                     if ($itemData) {
+                        $itemsetID = $itemData['o:item_set']['o:id'];
                         $response = $this->api()->create('items', $itemData);
                         $item = $response->getContent();
                         $imported++;
@@ -223,7 +224,7 @@ class IndexController extends AbstractActionController
                                 $classTitle,
                                 $subclassTitle,
                                 $deweyDivision,
-                                $item->id()
+                                $itemsetID
                             );
                             
                             if ($result) {
@@ -379,7 +380,7 @@ class IndexController extends AbstractActionController
     /**
      * Collega un item alla gerarchia Dewey usando hierarchy/hierarchy_grouping
      */
-    protected function addToDeweyHierarchy($class, $subclass = null, $division = null, $itemId)
+    protected function addToDeweyHierarchy($class, $subclass = null, $division = null, $itemSetId)
     {
         // 1. Recupera o crea la gerarchia principale
         $response = $this->api()->search('hierarchy', [
@@ -470,12 +471,12 @@ class IndexController extends AbstractActionController
                     $this->logger()->err('[DeweyHierarchy][ERROR] Division grouping not found/created for $hierarchyId=' . $hierarchyId . ' $division=' . $division);
                     return;
                 }
-                $this->linkItemToGrouping($divisionGroupingId, $itemId);
+                $this->linkItemToGrouping($divisionGroupingId, $itemSetId);
             } else {
-                $this->linkItemToGrouping($subclassGroupingId, $itemId);
+                $this->linkItemToGrouping($subclassGroupingId, $itemSetId);
             }
         } else {
-            $this->linkItemToGrouping($classGroupingId, $itemId);
+            $this->linkItemToGrouping($classGroupingId, $itemSetId);
         }
     }
 
@@ -523,10 +524,9 @@ class IndexController extends AbstractActionController
             'label' => $label,
             'position' => $position
         ];
+        
         if ($parentGroupingId !== null) {
-            // Recupera l'oggetto entity per la relazione
-            $parentGroupingEntity = $this->api()->read('hierarchy_grouping', $parentGroupingId)->getContent();
-            $data['parent_grouping'] = $parentGroupingEntity;
+            $data['parent_grouping'] = $parentGroupingId;
         }
 
         try {
@@ -568,14 +568,11 @@ class IndexController extends AbstractActionController
         }
     }
 
-    /**
-     * Collega un item a un grouping della gerarchia
-     */
-    protected function linkItemToGrouping($groupingId, $itemId)
+    protected function linkItemToGrouping($groupingId, $itemSetId)
     {
         // Verifica se già esiste il collegamento
         $criteria = [
-            'item' => $itemId,
+            'item_set_id' => $itemSetId,
             'hierarchy_grouping' => $groupingId
         ];
         $response = $this->api()->search('hierarchy_grouping_items', $criteria);
@@ -583,8 +580,8 @@ class IndexController extends AbstractActionController
             return $response->getContent()[0];
         }
         $data = [
-            'o:item' => $itemId,
-            'o:hierarchy_grouping' => $groupingId
+            'item_set_id' => $itemSetId,
+            'hierarchy_grouping_id' => $groupingId
         ];
         $response = $this->api()->create('hierarchy_grouping_items', $data);
         $link = $response->getContent();
@@ -594,7 +591,6 @@ class IndexController extends AbstractActionController
         }
         return $link;
     }
-
 
     protected function findOrCreateHierarchyNode($hierarchyId, $parentId, $label, $position)
     {
