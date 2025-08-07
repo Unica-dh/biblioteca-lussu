@@ -14,6 +14,7 @@ RUN apt-get update && apt-get install -y \
     libxslt1-dev \
     unzip \
     git \
+    imagemagick \
     pkg-config \
     && docker-php-ext-configure gd --enable-gd --with-freetype --with-jpeg --with-webp \
     && docker-php-ext-install -j$(nproc) gd pdo pdo_mysql mbstring zip intl opcache \

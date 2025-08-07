@@ -3,26 +3,17 @@ namespace CatalogImport\Controller;
 
 use Laminas\Mvc\Controller\AbstractActionController;
 use Laminas\View\Model\ViewModel;
-use Laminas\View\Model\JsonModel;
 use Omeka\Mvc\Exception;
 use Omeka\Mvc\Exception\RuntimeException;
 use Laminas\Form\Form;
-use Laminas\Form\Element;
-use Laminas\Form\Fieldset;
+use Laminas\Diactoros\UploadedFile;
+use Laminas\Diactoros\StreamFactory;
+use Omeka\Api\Request;
+use Omeka\Stdlib\ErrorStore;
+
 
 class IndexController extends AbstractActionController
 {
-    public $parentClass;
-    public $latestHierarchyClass = null;
-    
-    public function __construct()
-    {
-        $this->parentClass = [
-            'name' => '',
-            'id' => ''
-        ];
-    }
-
     public function indexAction()
     {
         $view = new ViewModel();
@@ -133,59 +124,43 @@ class IndexController extends AbstractActionController
                         continue;
                     }
 
-                    $data = [
-                        'indentificativo' => $data[0],
-                        'serie' => $data[1],
-                        'sottoser' => $data[2],
-                        'dewey_class' => $data[3],
-                        'dewey_subclass' => $data[4],
-                        'dewey_division' => $data[5],
-                        'dewey_name' => $data[6],
-                        'edizione' => $data[7],
-                        'esemplare' => $data[8],
-                        'collocazione' => $data[9],
-                        'autore' => $data[10],
-                        'link_immagine' => $data[11]
+                    $row = [
+                        'ordine' => $data[0],
+                        'id' => $data[1],
+                        'image' => $data[1] . '.jpg',
+                        'collocation' => [
+                            $data[8],
+                            $data[9],
+                            $data[10]
+                        ],
+                        'author' => $data[11],
+                        'title' => $data[12],
+                        'esemplare' => $data[13],
+                        'old_collocation' => $data[14],
+                        'dewey_index' => $data[15],
+                        'dewey_name' => $data[16],
+                        'date' => $data[17],
+                        'inventory' => $data[18]
                     ];
 
-                    if (strtolower(trim($data['indentificativo'])) === 'snodo') {
-                        $this->parentClass = [
-                            'name' => $data['dewey_name'],
-                            'id' => $data['dewey_class']
-                        ];
-                        
-                        $itemSet = $this->getOrCreateItemSet(
-                            $data['dewey_class'],
-                            $data['dewey_name'],
-                            $itemSets,
-                            null
-                        );
+                    $classGrouping = [
+                        $data[2],
+                        $data[3],
+                        $data[4],
+                        $data[5],
+                        $data[6],
+                        $data[7],
+                    ];
 
-                        $this->addToDeweyHierarchy(
-                            $data['dewey_class'] . ' | ' . $data['dewey_name'],
-                            null,
-                            $data['dewey_division'] ?? null,
-                            $itemSet['id']
-                        );
-                        
-                        continue;
+                    $lastClass = null;
+                    $itemSetId = null;
+                    foreach ($classGrouping as $class) {
+                        if ($class && $class !== '') {
+                            [$lastClass, $itemSetId] = $this->getOrCreateClassification($class, $lastClass);
+                        }
                     }
 
-                    $itemSet = $this->getOrCreateItemSet(
-                        $this->parentClass['id'],
-                        $data['dewey_name'],
-                        $itemSets,
-                        $data['dewey_subclass']
-                    );
-
-                    $this->addToDeweyHierarchy(
-                        $this->parentClass['id'] . ' | ' . $this->parentClass['name'],
-                        $data['dewey_subclass'] . ' | ' . $data['dewey_name'],
-                        $data['dewey_division'] ?? null,
-                        $itemSet['id']
-                    );
-
-                    $this->createItem($data, $itemSet['id']);
+                    $this->createItem($row, $itemSetId);
                     $imported++;
     
                 } catch (\Exception $e) {
@@ -219,229 +194,253 @@ class IndexController extends AbstractActionController
         }
     }
 
-    protected function createItem(array $row, int $itemSetId)
+    protected function getOrCreateClassification($class, $parentClass = null)
+    {
+        $resourceTemplateId = $this->getResourceTemplateId('Classificazione');
+
+        $response = $this->api()->search('item_sets', [
+            'o:resource_template' => ["o:id" => $resourceTemplateId],
+            'property' => [
+                [
+                    'property' => 'dcterms:title',
+                    'type' => 'eq',
+                    'text' => $class
+                ]
+            ]
+        ]);
+
+        // Recupera/Crea l'item set
+        if (count($response->getContent()) > 0) {
+            $itemSet = $response->getContent()[0];
+        } else {
+            $itemSetData = [
+                'o:is_public' => true,
+                'dcterms:title' => [[
+                    'type' => 'literal',
+                    'property_id' => $this->getPropertyId('dcterms:title'),
+                    '@value' => $class
+                ]],
+                "o:resource_template" => ["o:id" => $resourceTemplateId]
+            ];
+            
+            $response = $this->api()->create('item_sets', $itemSetData);
+            $itemSet = $response->getContent();
+        }
+
+        // Crea la classificazione
+        $hierarchyId = $this->getOrCreateHierarchy();
+
+        $grouping = $this->api()->search('hierarchy_grouping', [
+            'hierarchy' => $hierarchyId,
+            'label' => $class
+        ])->getContent();
+
+        if (count($grouping) > 0) {
+            $obj = $grouping[0];
+            $groupingId = is_object($obj) ? $obj->id() : $obj['id'];
+        } else {
+            $data = [
+                'hierarchy' => $hierarchyId,
+                'item_set' => $itemSet->id(),
+                'label' => $class,
+                // 'position' => 1
+            ];
+        
+            if ($parentClass !== null) {
+                $data['parent_grouping'] = $parentClass;
+            }
+
+            $response = $this->api()->create('hierarchy_grouping', $data);
+            $grouping = $response->getContent();
+            
+            $groupingId = is_object($grouping) ? $grouping->id() : $grouping['id'];
+        }
+
+        return [$groupingId, $itemSet->id()];
+    }
+
+    protected function getOrCreateHierarchy()
+    {
+        $response = $this->api()->search('hierarchy', ['label' => 'Dewey Classification']);
+        $hierarchy = $response->getContent();
+        
+        if (empty($hierarchy)) {
+            $response = $this->api()->create('hierarchy', [
+                'o:label' => 'Dewey Classification'
+            ]);
+            $hierarchy = $response->getContent();
+        } else {
+            $hierarchy = $hierarchy[0];
+        }
+        
+        $hierarchyId = is_object($hierarchy) ? $hierarchy->id() : $hierarchy['id'];
+        return $hierarchyId;
+    }
+
+    protected function createItem($row, $grouping)
     {
         $itemData = [
             'o:is_public' => true,
+            'bibo:number' => [[
+                'type' => 'literal',
+                'property_id' => $this->getPropertyId('bibo:number'),
+                '@value' => $row['ordine']
+            ]],
             'dcterms:identifier' => [[
                 'type' => 'literal',
                 'property_id' => $this->getPropertyId('dcterms:identifier'),
-                '@value' => $row['indentificativo']
+                '@value' => $row['id']
             ]],
             'dcterms:title' => [[
                 'type' => 'literal',
                 'property_id' => $this->getPropertyId('dcterms:title'),
-                '@value' => $row['edizione'] ?: ($row['deweyName'] ?: 'Senza titolo')
+                '@value' => $row['title']
             ]],
-            'dcterms:creator' => [[
+            'bibo:authorList' => [[
                 'type' => 'literal',
-                'property_id' => $this->getPropertyId('dcterms:creator'),
-                '@value' => $row['autore']
+                'property_id' => $this->getPropertyId('bibo:authorList'),
+                '@value' => $row['author']
             ]],
-            'dcterms:description' => [[
+            'dcterms:abstract' => [[
                 'type' => 'literal',
-                'property_id' => $this->getPropertyId('dcterms:description'),
+                'property_id' => $this->getPropertyId('dcterms:abstract'),
                 '@value' => $row['esemplare']
+            ]],
+            'bibo:abstract' => [[
+                'type' => 'literal',
+                'property_id' => $this->getPropertyId('bibo:abstract'),
+                '@value' => $row['old_collocation']
+            ]],
+            'bibo:coden' => [[
+                'type' => 'literal',
+                'property_id' => $this->getPropertyId('bibo:coden'),
+                '@value' => $row['dewey_index']
+            ]],
+            'bibo:identifier' => [[
+                'type' => 'literal',
+                'property_id' => $this->getPropertyId('bibo:identifier'),
+                '@value' => $row['dewey_name']
+            ]],
+            'dcterms:date' => [[
+                'type' => 'literal',
+                'property_id' => $this->getPropertyId('dcterms:date'),
+                '@value' => $row['date']
+            ]],
+            'bibo:numPages' => [[
+                'type' => 'literal',
+                'property_id' => $this->getPropertyId('bibo:numPages'),
+                '@value' => $row['inventory']
             ]]
         ];
 
-        $itemData['dcterms:coverage'][] = [
-            'type' => 'literal',
-            'property_id' => $this->getPropertyId('dcterms:coverage'),
-            '@value' => $row['collocazione']
-        ];
-
-        $itemData['bibo:class'][] = [
-            'type' => 'literal',
-            'property_id' => $this->getPropertyId('bibo:class'),
-            '@value' => $this->parentClass['id']
-        ];
-
-        if ($row['dewey_subclass']) {
-            $itemData['bibo:subclass'][] = [
+        foreach ($row['collocation'] as $collocation) {
+            $itemData['dcterms:description'][] = [
                 'type' => 'literal',
-                'property_id' => $this->getPropertyId('bibo:subclass'),
-                '@value' => $row['dewey_subclass']
+                'property_id' => $this->getPropertyId('dcterms:description'),
+                '@value' => $collocation
             ];
         }
 
-        if ($row['link_immagine']) {
-            $itemData['dcterms:identifier'][] = [
-                'type' => 'uri',
-                'property_id' => $this->getPropertyId('dcterms:identifier'),
-                '@id' => $row['link_immagine'],
-                'o:label' => 'Immagine'
-            ];
-        }
-
-        $itemData['o:item_set'] = [['o:id' => $itemSetId]];
+        $itemData['o:item_set'] = [['o:id' => $grouping]];
+        $itemData['o:resource_template'] = ["o:id" => $this->getResourceTemplateId('Record')];
         
-        $this->api()->create('items', $itemData);
+        $item = $this->api()->create('items', $itemData);
 
-        return $itemData;
+        $this->createMedia($item->getContent()->id(), $row['image']);
+
+        return $item;
     }
 
-    protected function addToDeweyHierarchy($class, $subclass = null, $division = null, $itemSetId)
+    protected function createMedia($itemId, $imageFileName)
     {
+        $services = $this->getEvent()->getApplication()->getServiceManager();
+    
+        $moduleManager = $services->get('Omeka\ModuleManager');
+        $module = $moduleManager->getModule('CatalogImport');
+        $moduleFilePath = $module->getModuleFilePath();
+        $modulePath = dirname($moduleFilePath);
+        $imagePath = $modulePath . '/images/' . $imageFileName;
+    
+        // Log percorso immagine originale
+        $this->logger()->info("Percorso immagine originale: $imagePath");
+    
+        if (!file_exists($imagePath)) {
+            $this->logger()->err("File immagine non trovato: $imagePath");
+            return;
+        }
+    
+        $tmpPath = sys_get_temp_dir() . '/' . $imageFileName;
+    
+        // Copia il file nella cartella temporanea
+        if (!copy($imagePath, $tmpPath)) {
+            $this->logger()->err("Impossibile copiare il file da $imagePath a $tmpPath");
+            return;
+        }
+    
+        // Controllo che il file temporaneo esista
+        if (!file_exists($tmpPath)) {
+            $this->logger()->err("File temporaneo non trovato dopo la copia: $tmpPath");
+            return;
+        }
+    
+        $fileSize = filesize($tmpPath);
+        $mimeType = mime_content_type($tmpPath);
+    
+        $this->logger()->info("File temporaneo creato: $tmpPath (Size: $fileSize bytes, MimeType: $mimeType)");
+    
+        $file = new UploadedFile(
+            $tmpPath,
+            $fileSize,
+            \UPLOAD_ERR_OK,
+            $imageFileName,
+            $mimeType,
+            true
+        );        
+    
+        // Controllo errori upload
+        if ($file->getError() !== UPLOAD_ERR_OK) {
+            $this->logger()->err("Errore nel file caricato: codice errore " . $file->getError());
+            return;
+        }
+    
+        /** @var \Omeka\Media\Ingester\Manager $ingesterManager */
+        $ingesterManager = $services->get('Omeka\Media\Ingester\Manager');
+    
+        /** @var \Omeka\Media\Ingester\Upload $uploadIngester */
+        $uploadIngester = $ingesterManager->get('upload');
+    
+        $media = new \Omeka\Entity\Media();
+        $now = new \DateTime();
+        $media->setCreated($now);
+        $media->setModified($now);
+        $media->setIngester('upload');
+        $media->setSource($imageFileName);
+    
+        // Ottieni l'entità Item corretta
+        $entityManager = $services->get('Omeka\EntityManager');
+        $item = $entityManager->find(\Omeka\Entity\Item::class, $itemId);
+        $media->setItem($item);
+    
+        $request = new Request('create', 'media', null, ['file' => $file]);
+        $errorStore = new ErrorStore();
+    
         try {
-            // Find or create the main Dewey Classification hierarchy
-            $response = $this->api()->search('hierarchy', ['label' => 'Dewey Classification']);
-            $hierarchy = $response->getContent();
-            
-            if (empty($hierarchy)) {
-                $response = $this->api()->create('hierarchy', [
-                    'o:label' => 'Dewey Classification'
-                ]);
-                $hierarchy = $response->getContent();
-            } else {
-                $hierarchy = $hierarchy[0];
-            }
-            
-            $hierarchyId = is_object($hierarchy) ? $hierarchy->id() : $hierarchy['id'];
-            
-            $classGroupingId = $this->findOrCreateHierarchyGrouping(
-                $hierarchyId,
-                null,
-                $class,
-                1
-            );
-            
-            if ($subclass) {
-                $this->findOrCreateHierarchyGrouping(
-                    $hierarchyId,
-                    $itemSetId,
-                    $subclass,
-                    1,
-                    $classGroupingId
-                );
-            } else {
-                $this->findOrCreateHierarchyGrouping(
-                    $hierarchyId,
-                    $itemSetId,
-                    $class,
-                    1
-                );
-            }
-            
-            return true;
-            
+            $uploadIngester->ingest($media, $request, $errorStore);
         } catch (\Exception $e) {
-            $this->logger()->err('Errore durante l\'aggiunta alla gerarchia Dewey: ' . $e->getMessage());
-            $this->logger()->err('Stack trace: ' . $e->getTraceAsString());
-            return false;
+            $this->logger()->err("Errore ingest media: " . $e->getMessage());
+            return;
         }
-    }
-
-    protected function findOrCreateHierarchyGrouping($hierarchyId, $itemSetId, $label, $position, $parentGroupingId = null)
-    {
-        $criteria = [
-            'hierarchy' => $hierarchyId,
-            'label' => $label
-        ];
-        
-        if ($parentGroupingId !== null) {
-            $criteria['parent_grouping'] = $parentGroupingId;
+    
+        if ($errorStore->hasErrors()) {
+            $this->logger()->err("Errore ingest media: " . json_encode($errorStore->getErrors()));
+            return;
         }
-        
-        $response = $this->api()->search('hierarchy_grouping', $criteria);
-        $content = $response->getContent();
-        
-        if (count($content) > 0) {
-            $obj = $content[0];
-            $objId = is_object($obj) ? $obj->id() : $obj['id'];
-            $this->latestHierarchyClass = $objId;
-            return $objId;
-        }
-
-        // If not found, create a new one
-        $data = [
-            'hierarchy' => $hierarchyId,
-            'item_set' => $itemSetId ?? null,
-            'label' => $label,
-            'position' => $position
-        ];
-        
-        if ($parentGroupingId !== null) {
-            $data['parent_grouping'] = $parentGroupingId;
-        }
-
-        try {
-            $response = $this->api()->create('hierarchy_grouping', $data);
-            $grouping = $response->getContent();
-            
-            $groupingId = null;
-            if (is_object($grouping)) {
-                $groupingId = method_exists($grouping, 'id') ? $grouping->id() : $grouping->getId();
-            } elseif (is_array($grouping) && isset($grouping['id'])) {
-                $groupingId = $grouping['id'];
-            }
-            
-            if ($parentGroupingId === null) {
-                $this->latestHierarchyClass = $groupingId;
-            }
-            
-            return $groupingId;
-        } catch (\Exception $e) {
-            $this->logger()->err('Error creating hierarchy grouping: ' . $e->getMessage());
-            return null;
-        }
-    }
-
-    protected function getOrCreateItemSet($deweyClass, $deweyName, array &$itemSets, $deweySubclass = null)
-    {
-        $key = $deweyClass . ($deweySubclass ? '_' . $deweySubclass : '') . '_' . $deweyName;
-        
-        if (!isset($itemSets[$key])) {
-            if ($deweySubclass) {
-                // Formato per sottoclassi: "{ID classe} - {ID sottoclasse} | {Nome sottoclasse}"
-                $title = $deweyClass . ' - ' . $deweySubclass . ' | ' . $deweyName;
-            } else {
-                // Formato per classi principali: "Classe Dewey: {ID classe} | {Nome classe}"
-                $title = $deweyClass . ' | ' . $deweyName;
-            }
-            
-            $response = $this->api()->search('item_sets', [
-                'property' => [
-                    [
-                        'property' => 'dcterms:title',
-                        'type' => 'eq',
-                        'text' => $title
-                    ]
-                ]
-            ]);
-            
-            if (count($response->getContent()) > 0) {
-                $itemSet = $response->getContent()[0];
-                $itemSets[$key] = [
-                    'id' => $itemSet->id(),
-                    'title' => $title
-                ];
-            } else {
-                $itemSetData = [
-                    'o:is_public' => true,
-                    'dcterms:title' => [[
-                        'type' => 'literal',
-                        'property_id' => $this->getPropertyId('dcterms:title'),
-                        '@value' => $title
-                    ]],
-                    'dcterms:description' => [[
-                        'type' => 'literal',
-                        'property_id' => $this->getPropertyId('dcterms:description'),
-                        '@value' => $deweyClass . ($deweyName ? ' - ' . $deweyName : '')
-                    ]]
-                ];
-                
-                $response = $this->api()->create('item_sets', $itemSetData);
-                $itemSet = $response->getContent();
-                $itemSets[$key] = [
-                    'id' => $itemSet->id(),
-                    'title' => $title
-                ];
-            }
-        }
-        
-        return $itemSets[$key];
-    }
+    
+        $entityManager->persist($media);
+        $entityManager->flush();
+    
+        $this->logger()->info("Media creato con successo per item ID $itemId con file $imageFileName");
+    }       
 
     protected function getPropertyId($term)
     {
@@ -458,5 +457,18 @@ class IndexController extends AbstractActionController
         }
         
         return $properties[$term];
+    }
+
+    protected function getResourceTemplateId($templateLabel)
+    {
+        $response = $this->api()->search('resource_templates', [
+            'label' => $templateLabel
+        ]);
+        
+        if (count($response->getContent()) > 0) {
+            return $response->getContent()[0]->id();
+        }
+
+        throw new \Exception("Resource Template '$templateLabel' non trovato.");
     }
 }
