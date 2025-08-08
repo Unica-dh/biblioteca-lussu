@@ -355,87 +355,110 @@ class IndexController extends AbstractActionController
     protected function createMedia($itemId, $imageFileName)
     {
         $services = $this->getEvent()->getApplication()->getServiceManager();
-    
         $moduleManager = $services->get('Omeka\ModuleManager');
         $module = $moduleManager->getModule('CatalogImport');
-        $moduleFilePath = $module->getModuleFilePath();
-        $modulePath = dirname($moduleFilePath);
+        $modulePath = dirname($module->getModuleFilePath());
         $imagePath = $modulePath . '/images/' . $imageFileName;
-    
-        $this->logger()->info("Percorso immagine originale: $imagePath");
-    
+        
+        $this->logger()->info("Percorso immagine: $imagePath");
+        
         if (!file_exists($imagePath)) {
             $this->logger()->err("File immagine non trovato: $imagePath");
-            return;
+            return null;
         }
-    
-        $tmpPath = sys_get_temp_dir() . '/' . uniqid('omeka_') . '_' . $imageFileName;
-    
-        if (!copy($imagePath, $tmpPath)) {
-            $this->logger()->err("Impossibile copiare il file da $imagePath a $tmpPath");
-            return;
-        }
-    
-        if (!file_exists($tmpPath)) {
-            $this->logger()->err("File temporaneo non trovato dopo la copia: $tmpPath");
-            return;
-        }
-    
-        $fileArray = [
-            'tmp_name' => $tmpPath,
-            'name'     => $imageFileName,
-            'size'     => filesize($tmpPath),
-            'type'     => mime_content_type($tmpPath),
-            'error'    => UPLOAD_ERR_OK,
-        ];
-    
-        $entityManager = $services->get('Omeka\EntityManager');
-        $item = $entityManager->find(\Omeka\Entity\Item::class, $itemId);
-    
-        /** @var \Omeka\Media\Ingester\Manager $ingesterManager */
-        $ingesterManager = $services->get('Omeka\Media\Ingester\Manager');
-        /** @var \Omeka\Media\Ingester\Upload $uploadIngester */
-        $uploadIngester = $ingesterManager->get('upload');
-    
-        $media = new \Omeka\Entity\Media();
-        $now = new \DateTime();
-        $media->setCreated($now);
-        $media->setModified($now);
-        $media->setIngester('upload');
-        $media->setSource($imageFileName);
-        $media->setItem($item);
-    
-        $request = new \Omeka\Api\Request(
-            'create',
-            'media',
-            null,
-            [
-                'file' => $fileArray,
-                'item' => ['o:id' => $itemId],
-                'ingester' => 'upload',
-                'source' => $imageFileName,
-            ]
-        );
-    
-        $errorStore = new \Omeka\Stdlib\ErrorStore();
     
         try {
-            $result = $uploadIngester->ingest($media, $request, $errorStore);
+            $tempFileFactory = $services->get('Omeka\File\TempFileFactory');
+            $entityManager = $services->get('Omeka\EntityManager');
+            $errorStore = new \Omeka\Stdlib\ErrorStore();
+            
+            // Crea un file temporaneo
+            $tempFile = $tempFileFactory->build();
+            $tempPath = tempnam(sys_get_temp_dir(), 'omeka_');
+            copy($imagePath, $tempPath);
+            $tempFile->setTempPath($tempPath);
+            $tempFile->setSourceName(basename($imagePath));
+            
+            // Crea la richiesta API corretta
+            $request = new \Omeka\Api\Request('create', 'media');
+            $request->setContent([
+                'o:ingester' => 'upload',
+                'o:item' => ['o:id' => $itemId],
+                'file_index' => 0
+            ]);
+            
+            // Crea il media
+            $media = new \Omeka\Entity\Media();
+            $media->setIngester('upload');
+            $media->setRenderer('file');
+            $media->setSource($imageFileName);
+            
+            // Imposta la data di creazione
+            $now = new \DateTime();
+            $media->setCreated($now);
+            $media->setModified($now);
+            
+            // Imposta l'owner (utente corrente o amministratore)
+            $auth = $services->get('Omeka\AuthenticationService');
+            $user = $auth->getIdentity();
+            if ($user) {
+                $media->setOwner($user);
+            } else {
+                // Se non c'è utente autenticato, cerca l'utente admin
+                $user = $entityManager->getRepository('Omeka\Entity\User')->findOneBy(['email' => 'admin@example.com']);
+                if ($user) {
+                    $media->setOwner($user);
+                }
+            }
+            
+            // Imposta l'item
+            $item = $entityManager->find('Omeka\Entity\Item', $itemId);
+            if (!$item) {
+                throw new \Exception("Item con ID $itemId non trovato");
+            }
+            $media->setItem($item);
+            
+            // Inizia una transazione
+            $entityManager->beginTransaction();
+            
+            try {
+                // Ingest del file
+                $tempFile->mediaIngestFile($media, $request, $errorStore, true);
+                
+                // Salva il media
+                $entityManager->persist($media);
+                $entityManager->flush();
+                $entityManager->commit();
+                
+                $this->logger()->info(sprintf(
+                    'Media creato con successo (ID: %d) per l\'item %d',
+                    $media->getId(),
+                    $itemId
+                ));
+                
+                return $media;
+                
+            } catch (\Exception $e) {
+                $entityManager->rollback();
+                throw $e;
+            }
+            
         } catch (\Exception $e) {
-            $this->logger()->err("Errore ingest media: " . $e->getMessage());
-            return;
+            $this->logger()->err(sprintf(
+                'Errore durante la creazione del media: %s',
+                $e->getMessage()
+            ));
+            $this->logger()->err("Stack trace: " . $e->getTraceAsString());
+            
+            // Ricrea l'EntityManager se è stato chiuso
+            if ($e instanceof \Doctrine\ORM\ORMException && 
+                strpos($e->getMessage(), 'closed') !== false) {
+                $services->get('Omeka\EntityManager')->getConnection()->connect();
+            }
         }
-    
-        if ($errorStore->hasErrors()) {
-            $this->logger()->err("Errore ingest media: " . json_encode($errorStore->getErrors()));
-            return;
-        }
-    
-        $entityManager->persist($media);
-        $entityManager->flush();
-    
-        $this->logger()->info("Media creato con successo per item ID $itemId con file $imageFileName");
-    }    
+        
+        return null;
+    }
 
     protected function getPropertyId($term)
     {
