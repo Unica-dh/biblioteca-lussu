@@ -5,5 +5,5 @@ app/vendor
 app/logs/*.log
 !app/logs/.gitkeep
 
-# app/files
-# !app/files/.gitkeep
+app/files
+!app/files/.gitkeep
