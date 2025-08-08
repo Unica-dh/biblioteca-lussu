@@ -10,6 +10,7 @@ use Laminas\Diactoros\UploadedFile;
 use Laminas\Diactoros\StreamFactory;
 use Omeka\Api\Request;
 use Omeka\Stdlib\ErrorStore;
+use Omeka\Api\Representation\MediaRepresentation;
 
 
 class IndexController extends AbstractActionController
@@ -361,7 +362,6 @@ class IndexController extends AbstractActionController
         $modulePath = dirname($moduleFilePath);
         $imagePath = $modulePath . '/images/' . $imageFileName;
     
-        // Log percorso immagine originale
         $this->logger()->info("Percorso immagine originale: $imagePath");
     
         if (!file_exists($imagePath)) {
@@ -369,43 +369,31 @@ class IndexController extends AbstractActionController
             return;
         }
     
-        $tmpPath = sys_get_temp_dir() . '/' . $imageFileName;
+        $tmpPath = sys_get_temp_dir() . '/' . uniqid('omeka_') . '_' . $imageFileName;
     
-        // Copia il file nella cartella temporanea
         if (!copy($imagePath, $tmpPath)) {
             $this->logger()->err("Impossibile copiare il file da $imagePath a $tmpPath");
             return;
         }
     
-        // Controllo che il file temporaneo esista
         if (!file_exists($tmpPath)) {
             $this->logger()->err("File temporaneo non trovato dopo la copia: $tmpPath");
             return;
         }
     
-        $fileSize = filesize($tmpPath);
-        $mimeType = mime_content_type($tmpPath);
+        $fileArray = [
+            'tmp_name' => $tmpPath,
+            'name'     => $imageFileName,
+            'size'     => filesize($tmpPath),
+            'type'     => mime_content_type($tmpPath),
+            'error'    => UPLOAD_ERR_OK,
+        ];
     
-        $this->logger()->info("File temporaneo creato: $tmpPath (Size: $fileSize bytes, MimeType: $mimeType)");
-    
-        $file = new UploadedFile(
-            $tmpPath,
-            $fileSize,
-            \UPLOAD_ERR_OK,
-            $imageFileName,
-            $mimeType,
-            true
-        );        
-    
-        // Controllo errori upload
-        if ($file->getError() !== UPLOAD_ERR_OK) {
-            $this->logger()->err("Errore nel file caricato: codice errore " . $file->getError());
-            return;
-        }
+        $entityManager = $services->get('Omeka\EntityManager');
+        $item = $entityManager->find(\Omeka\Entity\Item::class, $itemId);
     
         /** @var \Omeka\Media\Ingester\Manager $ingesterManager */
         $ingesterManager = $services->get('Omeka\Media\Ingester\Manager');
-    
         /** @var \Omeka\Media\Ingester\Upload $uploadIngester */
         $uploadIngester = $ingesterManager->get('upload');
     
@@ -415,17 +403,24 @@ class IndexController extends AbstractActionController
         $media->setModified($now);
         $media->setIngester('upload');
         $media->setSource($imageFileName);
-    
-        // Ottieni l'entità Item corretta
-        $entityManager = $services->get('Omeka\EntityManager');
-        $item = $entityManager->find(\Omeka\Entity\Item::class, $itemId);
         $media->setItem($item);
     
-        $request = new Request('create', 'media', null, ['file' => $file]);
-        $errorStore = new ErrorStore();
+        $request = new \Omeka\Api\Request(
+            'create',
+            'media',
+            null,
+            [
+                'file' => $fileArray,
+                'item' => ['o:id' => $itemId],
+                'ingester' => 'upload',
+                'source' => $imageFileName,
+            ]
+        );
+    
+        $errorStore = new \Omeka\Stdlib\ErrorStore();
     
         try {
-            $uploadIngester->ingest($media, $request, $errorStore);
+            $result = $uploadIngester->ingest($media, $request, $errorStore);
         } catch (\Exception $e) {
             $this->logger()->err("Errore ingest media: " . $e->getMessage());
             return;
@@ -440,7 +435,7 @@ class IndexController extends AbstractActionController
         $entityManager->flush();
     
         $this->logger()->info("Media creato con successo per item ID $itemId con file $imageFileName");
-    }       
+    }    
 
     protected function getPropertyId($term)
     {
