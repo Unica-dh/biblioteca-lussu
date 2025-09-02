@@ -114,11 +114,13 @@ class IndexController extends AbstractActionController
                 throw new RuntimeException('Impossibile aprire il file');
             }
 
+            // $headers = fgetcsv($handle, 0, ';');
             $headers = fgetcsv($handle);
             if ($headers === false) {
                 throw new RuntimeException('Il file sembra essere vuoto o non valido');
             }
             
+            // while (($data = fgetcsv($handle, 0, ';')) !== false) {
             while (($data = fgetcsv($handle)) !== false) {
                 try {
                     if (empty(array_filter($data))) {
@@ -134,7 +136,7 @@ class IndexController extends AbstractActionController
                             $data[9],
                             $data[10]
                         ],
-                        'author' => $data[11],
+                        'author' => !empty($data[11]) ? $data[11] : 'Anonimo',
                         'title' => $data[12],
                         'esemplare' => $data[13],
                         'old_collocation' => $data[14],
@@ -401,7 +403,7 @@ class IndexController extends AbstractActionController
         }
         
         if (empty($existing_images)) {
-            $this->logger()->err("File immagine per ID $imageID non trovati");
+            // $this->logger()->err("File immagine per ID $imageID non trovati");
             return null;
         }
     
@@ -467,11 +469,11 @@ class IndexController extends AbstractActionController
                     $entityManager->flush();
                     $entityManager->commit();
                     
-                    $this->logger()->info(sprintf(
-                        'Media creato con successo (ID: %d) per l\'item %d',
-                        $media->getId(),
-                        $itemId
-                    ));
+                    // $this->logger()->info(sprintf(
+                    //     'Media creato con successo (ID: %d) per l\'item %d',
+                    //     $media->getId(),
+                    //     $itemId
+                    // ));
                     
                 } catch (\Exception $e) {
                     $entityManager->rollback();
