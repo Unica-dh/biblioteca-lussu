@@ -1,0 +1,177 @@
+<?php
+
+$template = $item->resourceTemplate();
+if ($template && $template->label() === 'Record'):
+
+    // RIORDINAMENTO CAMPI
+    $metadata = $item->values();
+    $collocazione = $metadata['dcterms:description'] ?? [];
+    $authorList = $metadata['bibo:authorList'] ?? [];
+    $title = $metadata['dcterms:title'] ?? [];
+    $esemplare = $metadata['dcterms:abstract'] ?? [];
+    $prec_coll = $metadata['bibo:abstract'] ?? [];
+    $dewey = $metadata['bibo:coden'] ?? [];
+    $dewey2 = $metadata['bibo:identifier'] ?? [];
+    $id = $metadata['bibo:identifier'] ?? [];
+    unset($metadata['bibo:number']);
+    unset($metadata['dcterms:date']);
+    unset($metadata['bibo:numPages']);
+    $orderedMetadata = array_merge(
+        ['dcterms:description' => $collocazione],
+        ['bibo:authorList' => $authorList],
+        ['dcterms:title' => $title],
+        ['dcterms:abstract' => $esemplare],
+        ['bibo:abstract' => $prec_coll],
+        ['bibo:coden' => $dewey],
+        ['bibo:identifier' => $dewey2],
+        ['bibo:identifier' => $id],
+        $metadata
+    );
+
+    $media = $item->media();
+
+
+    $translate = $this->plugin('translate');
+    $this->headLink()->appendStylesheet($this->assetUrl('css/resource-page-blocks.css', 'Omeka'));
+    $this->htmlElement('body')->appendAttribute('class', 'item resource show');
+    $filterLocale = (bool) $this->siteSetting('filter_locale_values');
+    $lang = $this->lang();
+    $valueLang = $filterLocale ? [$lang, ''] : null;
+    ?>
+    <!-- <?php echo $this->pageTitle($item->displayTitle(null, $valueLang), 2); ?> -->
+    <!-- <h3><?php echo $translate('Item'); ?></h3> -->
+    <?php $this->trigger('view.show.before'); ?>
+
+    <div class="hierarchy-row" style="display:flex;">
+
+        <!-- Stampare hierarchy menu -->
+        <div class="hierarchy-metadata" id="hierarchy-printer"></div>
+
+        <div class="hierarchy-items">
+
+            <!-- Stampare Immagini -->
+            <?php if ($media): ?>
+                <div class="media-gallery" style="display:flex; flex-wrap:wrap; gap:10px;">
+                    <?php foreach ($media as $m): 
+                        $thumbUrl = $m->thumbnailUrl('square');
+                        $fullUrl = $m->originalUrl();
+                        $alt = $m->altText() ?: $m->title() ?: 'Media item';
+                    ?>
+                        <a href="<?php echo $fullUrl; ?>" target="_blank">
+                            <img src="<?php echo $thumbUrl; ?>" alt="<?php echo htmlspecialchars($alt); ?>" style="width:150px; height:150px; object-fit:cover; border:1px solid #ccc; border-radius:4px;">
+                        </a>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+
+            <!-- Stampare orderedMetadata  -->
+            <?php foreach ($orderedMetadata as $key => $field): ?>
+                <?php 
+                $label = $field['alternate_label'] ?? $field['property']->label();
+
+                $values = [];
+                foreach ($field['values'] as $value) {
+                    $values[] = htmlspecialchars($value->value());
+                }
+
+                $display = implode(' | ', $values);
+                ?>
+                <p><strong><?php echo $label; ?>:</strong> <?php echo $display; ?></p>
+            <?php endforeach; ?>
+        
+        </div>
+
+    </div>
+
+    <?php $this->trigger('view.show.after'); ?>
+
+    <div id="hierarchy-picker" style="display:none;">
+        <?php echo $this->resourcePageBlocks($item)->getBlocks(); ?>
+    </div>
+
+<?php else: ?>
+
+    <?php $translate = $this->plugin('translate');
+    $this->headLink()->appendStylesheet($this->assetUrl('css/resource-page-blocks.css', 'Omeka'));
+    $this->htmlElement('body')->appendAttribute('class', 'item resource show');
+    $filterLocale = (bool) $this->siteSetting('filter_locale_values');
+    $lang = $this->lang();
+    $valueLang = $filterLocale ? [$lang, ''] : null;
+    ?>
+    <?php echo $this->pageTitle($item->displayTitle(null, $valueLang), 2); ?>
+    <!-- <h3><?php echo $translate('Item'); ?></h3> -->
+    <?php $this->trigger('view.show.before'); ?>
+    <?php echo $this->resourcePageBlocks($item)->getBlocks(); ?>
+    <?php $this->trigger('view.show.after'); ?>
+
+<?php endif; ?>
+
+<style>
+  .hierarchy-list ul {
+    display: none; /* chiude tutti i sotto-menu */
+    margin-left: 20px;
+  }
+  .hierarchy-list li.open > ul {
+    display: block; /* mostra solo quelli aperti */
+  }
+  .toggle {
+    cursor: pointer;
+    font-weight: bold;
+    margin-right: 5px;
+  }
+  .hierarchy-list a.active {
+    color: #d33; /* evidenzia il link attivo */
+    font-weight: bold;
+    text-decoration: underline;
+  }
+
+  #hierarchy-printer > .hierarchies > .property > dt {
+    display: none;
+  }
+</style>
+
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  // 1. Aggiungi toggle ai nodi con figli
+  document.querySelectorAll(".hierarchy-list li").forEach(function (li) {
+    if (li.querySelector("ul")) {
+      let toggle = document.createElement("span");
+      toggle.textContent = "+";
+      toggle.classList.add("toggle");
+      li.insertBefore(toggle, li.firstChild);
+
+      toggle.addEventListener("click", function () {
+        li.classList.toggle("open");
+        toggle.textContent = li.classList.contains("open") ? "–" : "+";
+      });
+    }
+  });
+
+  // 2. Trova link attivo tramite <b>
+  let activeLink = document.querySelector(".hierarchy-list b a");
+  if (activeLink) {
+    activeLink.classList.add("active");
+
+    // 3. Espandi tutti i genitori
+    let li = activeLink.closest("li");
+    while (li) {
+      li.classList.add("open");
+      let toggle = li.querySelector(".toggle");
+      if (toggle) toggle.textContent = "–";
+      li = li.parentElement.closest("li");
+    }
+  }
+});
+</script>
+<script>
+    document.addEventListener("DOMContentLoaded", function () {
+        let picker = document.querySelector("#hierarchy-picker .hierarchies");
+        let printer = document.querySelector("#hierarchy-printer");
+
+        if (picker && printer) {
+            // Clona l'intero elemento, incluso il div
+            let clone = picker.cloneNode(true); // true = copia anche i figli
+            printer.appendChild(clone); // inserisci il clone dentro printer
+        }
+    });
+</script>

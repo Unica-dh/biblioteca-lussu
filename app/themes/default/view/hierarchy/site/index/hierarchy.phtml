@@ -161,21 +161,21 @@ if ($groupings) {
     echo '</div>';
     echo '<div class="hierarchy-item-sets">';
 
-    if (count($hierarchyItemSets) == 1) {
-        echo 'Contains resources from: ';
-        foreach ($hierarchyItemSets as $itemSet) {
-            echo $itemSet->link($itemSet->displayTitle());
-        }
-    } else if (count($hierarchyItemSets) > 1) {
-        $finalItemSet = end($hierarchyItemSets);
-        echo 'Contains resources from: ';
-        foreach ($hierarchyItemSets as $itemSet) {
-            echo $itemSet->link($itemSet->displayTitle());
-            if ($itemSet != $finalItemSet) {
-                echo ', ';
-            }
-        }
-    }
+    // if (count($hierarchyItemSets) == 1) {
+    //     echo 'Contains resources from: ';
+    //     foreach ($hierarchyItemSets as $itemSet) {
+    //         echo $itemSet->link($itemSet->displayTitle());
+    //     }
+    // } else if (count($hierarchyItemSets) > 1) {
+    //     $finalItemSet = end($hierarchyItemSets);
+    //     echo 'Contains resources from: ';
+    //     foreach ($hierarchyItemSets as $itemSet) {
+    //         echo $itemSet->link($itemSet->displayTitle());
+    //         if ($itemSet != $finalItemSet) {
+    //             echo ', ';
+    //         }
+    //     }
+    // }
     echo '</div></div>';
 }
 ?>
@@ -189,6 +189,42 @@ if ($groupings) {
             <?php echo $this->pagination(); ?>
             <!-- <?php echo $this->hyperlink($translate('Advanced search'), $this->url('site/resource', ['controller' => 'item', 'action' => 'search'], true), ['class' => 'advanced-search']); ?> -->
             <!-- <?php echo $this->browse()->renderSortSelector('items'); ?> -->
+
+            <?php $params = $this->params()->fromQuery(); ?>
+
+            <form method="get" class="sort-form" style="display:inline;">
+                <label for="sort">Ordinamento</label>
+                <select name="sort" id="sort">
+                    <option value="number" <?php echo (isset($params['sort']) && $params['sort'] === 'number') ? 'selected' : ''; ?>>
+                        Topografico
+                    </option>
+                    <option value="author" <?php echo (isset($params['sort']) && $params['sort'] === 'author') ? 'selected' : ''; ?>>
+                        Per Autore
+                    </option>
+                </select>
+
+                <!-- <label for="direction">Direzione:</label> -->
+                <select name="direction" id="direction">
+                    <option value="asc" <?php echo (isset($params['direction']) && $params['direction'] === 'asc') ? 'selected' : ''; ?>>
+                        Crescente
+                    </option>
+                    <option value="desc" <?php echo (isset($params['direction']) && $params['direction'] === 'desc') ? 'selected' : ''; ?>>
+                        Decrescente
+                    </option>
+                </select>
+
+                <button type="submit">Applica</button>
+
+                <?php 
+                // mantieni altri parametri della query
+                foreach ($params as $key => $val) {
+                    if ($key !== 'sort' && $key !== 'direction') {
+                        echo '<input type="hidden" name="' . $escape($key) . '" value="' . $escape($val) . '">';
+                    }
+                }
+                ?>
+            </form>
+
         </div>
 
         <?php $this->trigger('view.browse.before'); ?>
@@ -199,41 +235,69 @@ if ($groupings) {
 
         // Rifacciamo la query sugli item, ma con sort_by personalizzato
         $params = $this->params()->fromQuery();
-        if (empty($params['sort_by'])) {
-            usort($items, function ($a, $b) {
+        $sort = $params['sort'] ?? 'number'; // default = numero
+        $direction = $params['direction'] ?? 'asc'; // default = crescente
+        
+        if ($sort === 'number') {
+            usort($items, function ($a, $b) use ($direction) {
                 $valA = $a->value('bibo:number');
                 $valB = $b->value('bibo:number');
         
-                // Sposta in fondo gli item senza valore
                 if ($valA === null) return 1;
                 if ($valB === null) return -1;
         
                 $valA = trim((string) $valA);
                 $valB = trim((string) $valB);
         
-                // Se entrambi numerici, confronto come numeri
                 if (is_numeric($valA) && is_numeric($valB)) {
-                    return (int)$valA <=> (int)$valB;
+                    $cmp = (int)$valA <=> (int)$valB;
+                } else {
+                    $cmp = strnatcmp($valA, $valB);
                 }
         
-                // Altrimenti confronto come stringhe
-                return strnatcmp($valA, $valB);
+                return $direction === 'desc' ? -$cmp : $cmp;
+            });
+        } elseif ($sort === 'author') {
+            usort($items, function ($a, $b) use ($valueLang, $translate, $direction) {
+                $authorA = $a->value('bibo:authorList', ['lang' => $valueLang]) ?? $translate('[Senza autore]');
+                $authorB = $b->value('bibo:authorList', ['lang' => $valueLang]) ?? $translate('[Senza autore]');
+                $cmp = strnatcmp($authorA, $authorB);
+                return $direction === 'desc' ? -$cmp : $cmp;
             });
         }
 
-        foreach ($items as $item):
-            $heading = $headingTerm ? $item->value($headingTerm, ['default' => $translate('[Untitled]'), 'lang' => $valueLang]) : $item->displayTitle(null, $valueLang);
-            $body = $bodyTerm ? $item->value($bodyTerm, ['lang' => $valueLang]) : $item->displayDescription(null, $valueLang);
+        foreach ($items as $item): 
+            $heading = $headingTerm 
+                ? $item->value($headingTerm, ['default' => $translate('[Untitled]'), 'lang' => $valueLang]) 
+                : $item->displayTitle(null, $valueLang);
+        
+            $body = $bodyTerm 
+                ? $item->value($bodyTerm, ['lang' => $valueLang]) 
+                : $item->displayDescription(null, $valueLang);
+        
+            // autore (singolo)
+            $author = $item->value('bibo:authorList', ['lang' => $valueLang]);
+        
+            // descrizioni (tutti i valori multipli)
+            $descriptions = $item->value('dcterms:description', ['all' => true, 'lang' => $valueLang]);
         ?>
             <li class="item resource">
                 <?php
-                $linkContent = sprintf('%s<span class="resource-name">%s</span>',
+                $linkContent = sprintf(
+                    '%s%s%s<span class="resource-name">%s</span>',
                     $thumbnail($item, 'square'),
-                    $escape($heading));
+                    $author ? '<div class="resource-author">' . $escape($author) . '</div>' : '',
+                    !empty($descriptions) 
+                        ? '<div class="resource-descriptions">' . implode(' | ', array_map($escape, $descriptions)) . '</div>'
+                        : '',
+                    $escape($heading)
+                );
+        
                 echo $item->linkRaw($linkContent, null, ['class' => 'resource-link']);
                 ?>
             </li>
-        <?php endforeach; ?>
+        <?php endforeach; ?>                       
+
         </ul>
         <div class="browse-controls">
             <?php echo $this->pagination(); ?>
@@ -241,3 +305,75 @@ if ($groupings) {
         <?php $this->trigger('view.browse.after'); ?>
     </div>
 </div>
+
+<style>
+  .hierarchy-list ul {
+    display: none; /* chiude tutti i sotto-menu */
+    margin-left: 20px;
+  }
+  .hierarchy-list li.open > ul {
+    display: block; /* mostra solo quelli aperti */
+  }
+  .toggle {
+    cursor: pointer;
+    font-weight: bold;
+    margin-right: 5px;
+  }
+  .hierarchy-list a.active {
+    color: #d33; /* evidenzia il link attivo */
+    font-weight: bold;
+    text-decoration: underline;
+  }
+
+  .resource-author {
+    font-size: 0.9em;
+    font-style: italic;
+    color: #555;
+    margin-bottom: 2px;
+  }
+  .resource-descriptions {
+    font-size: 0.85em;
+    color: #666;
+    margin-bottom: 3px;
+  }
+</style>
+
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  // aggiungi toggle ai nodi con figli
+  document.querySelectorAll(".hierarchy-list li").forEach(function (li) {
+    if (li.querySelector("ul")) {
+      let toggle = document.createElement("span");
+      toggle.textContent = "+";
+      toggle.classList.add("toggle");
+      li.insertBefore(toggle, li.firstChild);
+
+      toggle.addEventListener("click", function () {
+        li.classList.toggle("open");
+        toggle.textContent = li.classList.contains("open") ? "–" : "+";
+      });
+    }
+  });
+
+  // trova link attivo
+  let currentPath = window.location.pathname;
+  let activeLink = null;
+  document.querySelectorAll(".hierarchy-list a").forEach(function (a) {
+    if (a.getAttribute("href") === currentPath) {
+      a.classList.add("active");
+      activeLink = a;
+    }
+  });
+
+  // se c’è un link attivo, espandi i genitori
+  if (activeLink) {
+    let li = activeLink.closest("li");
+    while (li) {
+      li.classList.add("open");
+      let toggle = li.querySelector(".toggle");
+      if (toggle) toggle.textContent = "–";
+      li = li.parentElement.closest("li");
+    }
+  }
+});
+</script>

@@ -1,0 +1,130 @@
+<?php
+use Omeka\Api\Exception\NotFoundException;
+$this->headLink()->appendStylesheet($this->assetUrl('css/hierarchy.css', 'Hierarchy'));
+$siteItemSets = $this->currentSite()->siteItemSets();
+$siteItemSetArray = array();
+foreach ($siteItemSets as $siteItemSet) {
+    $siteItemSetArray[] = $siteItemSet->itemSet()->id();
+}
+?>
+<div class="hierarchy-filters">
+    <?php
+    $filterLocale = (bool) $this->siteSetting('filter_locale_values');
+    $lang = $this->lang();
+    $valueLang = $filterLocale ? [$lang, ''] : null;
+
+    // Show label if hierarchy_show_label checked in config and hierarchy label exists
+    if ($this->siteSetting('hierarchy_show_label') && $hierarchy->getLabel()) {
+        echo '<span class="hierarchy-label">' . $hierarchy->getLabel() . '</span>';
+    }
+    ?>
+    <ul class="hierarchy-list">
+        <?php $iterate = function ($groupings) use (&$iterate, $allGroupings, $valueLang, $siteItemSetArray) {
+            foreach ($groupings as $grouping) {
+                $groupingSet = $grouping['data']['itemSet'];
+                $groupingID = $grouping['data']['groupingID'];
+                if (empty($groupingSet)) {
+                    $groupingName = $grouping['data']['label'] ?: $this->translate('[Untitled]');
+                    // Show (combined child) itemSet count if hierarchy_show_count checked in config
+                    $groupingObject = $this->api()->read('hierarchy_grouping', $groupingID)->getContent();
+                    $itemSetCount = $this->hierarchyHelper()->itemSetCount($groupingObject, $allGroupings);
+                    $itemSetShow = $this->siteSetting('hierarchy_show_count') ? $itemSetCount : '';
+                    if ($itemSetCount != null) {
+                        echo '<li>' . $this->hyperlink($groupingName, $this->url('site/hierarchy', ['site-slug' => $this->currentSite()->slug(), 'grouping-id' => $groupingID])) . $itemSetShow;
+                    } else if ($grouping['data']['label'] == 'privateHGset') {
+                        echo '<li>' . $groupingName . ' (Private)';
+                    } else {
+                        // Print groupings without assigned itemSet
+                        echo '<li>' . $groupingName;
+                    }
+                } else {
+                    try {
+                        $itemSet = $this->api()->read('item_sets', $groupingSet)->getContent();
+                        // Ignore item sets not assigned to site
+                        if ($siteItemSetArray && !in_array($itemSet->id(), $siteItemSetArray)) {
+                            throw new NotFoundException;
+                        }
+                        // Show itemSet count if hierarchy_show_count checked in config
+                        $groupingObject = $this->api()->read('hierarchy_grouping', $groupingID)->getContent();
+                        $itemSetCount = $this->siteSetting('hierarchy_show_count') ? $this->hierarchyHelper()->itemSetCount($groupingObject, $allGroupings) : '';
+                        // If no grouping label, show itemSet title as grouping heading
+                        $groupingName = $grouping['data']['label'] ?: $itemSet->displayTitle(null, $valueLang);
+                        if (!empty($groupingName)) {
+                            echo '<li>' . $this->hyperlink($groupingName, $this->url('site/hierarchy', ['site-slug' => $this->currentSite()->slug(), 'grouping-id' => $groupingID])) . $itemSetCount;
+                        }
+                    } catch (NotFoundException $e) {
+                        // Print groupings without assigned itemSet
+                        $groupingName = $grouping['data']['label'] ? $grouping['data']['label'] . $this->translate(' (Private)') : $this->translate('[Untitled] (Private)');
+                        echo '<li>' . $groupingName;
+                    }
+                }
+                if (isset($grouping['children'])) {
+                    echo '<ul>';
+                    $iterate($grouping['children']);
+                    echo '</ul>';
+                }
+            }
+        };
+        $iterate($hierarchyData); ?>
+    </ul>
+</div>
+
+<style>
+  .hierarchy-list ul {
+    display: none; /* chiude tutti i sotto-menu */
+    margin-left: 20px;
+  }
+  .hierarchy-list li.open > ul {
+    display: block; /* mostra solo quelli aperti */
+  }
+  .toggle {
+    cursor: pointer;
+    font-weight: bold;
+    margin-right: 5px;
+  }
+  .hierarchy-list a.active {
+    color: #d33; /* evidenzia il link attivo */
+    font-weight: bold;
+    text-decoration: underline;
+  }
+</style>
+
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  // aggiungi toggle ai nodi con figli
+  document.querySelectorAll(".hierarchy-list li").forEach(function (li) {
+    if (li.querySelector("ul")) {
+      let toggle = document.createElement("span");
+      toggle.textContent = "+";
+      toggle.classList.add("toggle");
+      li.insertBefore(toggle, li.firstChild);
+
+      toggle.addEventListener("click", function () {
+        li.classList.toggle("open");
+        toggle.textContent = li.classList.contains("open") ? "–" : "+";
+      });
+    }
+  });
+
+  // trova link attivo
+  let currentPath = window.location.pathname;
+  let activeLink = null;
+  document.querySelectorAll(".hierarchy-list a").forEach(function (a) {
+    if (a.getAttribute("href") === currentPath) {
+      a.classList.add("active");
+      activeLink = a;
+    }
+  });
+
+  // se c’è un link attivo, espandi i genitori
+  if (activeLink) {
+    let li = activeLink.closest("li");
+    while (li) {
+      li.classList.add("open");
+      let toggle = li.querySelector(".toggle");
+      if (toggle) toggle.textContent = "–";
+      li = li.parentElement.closest("li");
+    }
+  }
+});
+</script>
