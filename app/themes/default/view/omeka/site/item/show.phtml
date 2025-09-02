@@ -67,8 +67,7 @@ if ($template && $template->label() === 'Record'):
             <!-- Stampare orderedMetadata  -->
             <?php foreach ($orderedMetadata as $key => $field): ?>
                 <?php 
-                $label = $field['alternate_label'] ?? $field['property']->label();
-
+                $label = $field['alternate_label'];
                 $values = [];
                 foreach ($field['values'] as $value) {
                     $values[] = htmlspecialchars($value->value());
@@ -76,7 +75,9 @@ if ($template && $template->label() === 'Record'):
 
                 $display = implode(' | ', $values);
                 ?>
-                <p><strong><?php echo $label; ?>:</strong> <?php echo $display; ?></p>
+                <?php if ($label && $display): ?>
+                    <p><strong><?php echo $label; ?>:</strong> <?php echo $display; ?></p>
+                <?php endif; ?>
             <?php endforeach; ?>
         
         </div>

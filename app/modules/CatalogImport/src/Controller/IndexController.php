@@ -128,7 +128,7 @@ class IndexController extends AbstractActionController
                     $row = [
                         'ordine' => $data[0],
                         'id' => $data[1],
-                        'image' => $data[1] . '.jpg',
+                        'image' => $data[1],
                         'collocation' => [
                             $data[8],
                             $data[9],
@@ -347,100 +347,136 @@ class IndexController extends AbstractActionController
         
         $item = $this->api()->create('items', $itemData);
 
-        $this->createMedia($item->getContent()->id(), $row['image']);
+        if ($item) {
+            $this->createMedia($item->getContent()->id(), $row['image']);
+        } else {
+            $this->logger()->err("Item non creato: " . json_encode($itemData));
+        }
 
         return $item;
     }
 
-    protected function createMedia($itemId, $imageFileName)
+    protected function createMedia($itemId, $imageID)
     {
         $services = $this->getEvent()->getApplication()->getServiceManager();
         $moduleManager = $services->get('Omeka\ModuleManager');
         $module = $moduleManager->getModule('CatalogImport');
         $modulePath = dirname($module->getModuleFilePath());
-        $imagePath = $modulePath . '/images/' . $imageFileName;
+        $imagePath = $modulePath . '/images/' . $imageID;
+        $imagepaths = [
+            $imagePath . '.jpg',
+            $imagePath . 'a.jpg',
+            $imagePath . 'b.jpg',
+            $imagePath . 'c.jpg',
+            $imagePath . 'd.jpg',
+            $imagePath . 'e.jpg',
+            $imagePath . 'f.jpg',
+            $imagePath . 'g.jpg',
+            $imagePath . 'h.jpg',
+            $imagePath . 'i.jpg',
+            $imagePath . 'j.jpg',
+            $imagePath . 'k.jpg',
+            $imagePath . 'l.jpg',
+            $imagePath . 'm.jpg',
+            $imagePath . 'n.jpg',
+            $imagePath . 'o.jpg',
+            $imagePath . 'p.jpg',
+            $imagePath . 'q.jpg',
+            $imagePath . 'r.jpg',
+            $imagePath . 's.jpg',
+            $imagePath . 't.jpg',
+            $imagePath . 'u.jpg',
+            $imagePath . 'v.jpg',
+            $imagePath . 'w.jpg',
+            $imagePath . 'x.jpg',
+            $imagePath . 'y.jpg',
+            $imagePath . 'z.jpg',
+        ];
+
+        $existing_images = [];
+        foreach ($imagepaths as $imagePath) {
+            if (file_exists($imagePath)) {
+                $existing_images[] = $imagePath;
+            }
+        }
         
-        $this->logger()->info("Percorso immagine: $imagePath");
-        
-        if (!file_exists($imagePath)) {
-            $this->logger()->err("File immagine non trovato: $imagePath");
+        if (empty($existing_images)) {
+            $this->logger()->err("File immagine per ID $imageID non trovati");
             return null;
         }
     
         try {
-            $tempFileFactory = $services->get('Omeka\File\TempFileFactory');
-            $entityManager = $services->get('Omeka\EntityManager');
-            $errorStore = new \Omeka\Stdlib\ErrorStore();
-            
-            // Crea un file temporaneo
-            $tempFile = $tempFileFactory->build();
-            $tempPath = tempnam(sys_get_temp_dir(), 'omeka_');
-            copy($imagePath, $tempPath);
-            $tempFile->setTempPath($tempPath);
-            $tempFile->setSourceName(basename($imagePath));
-            
-            // Crea la richiesta API corretta
-            $request = new \Omeka\Api\Request('create', 'media');
-            $request->setContent([
-                'o:ingester' => 'upload',
-                'o:item' => ['o:id' => $itemId],
-                'file_index' => 0
-            ]);
-            
-            // Crea il media
-            $media = new \Omeka\Entity\Media();
-            $media->setIngester('upload');
-            $media->setRenderer('file');
-            $media->setSource($imageFileName);
-            
-            // Imposta la data di creazione
-            $now = new \DateTime();
-            $media->setCreated($now);
-            $media->setModified($now);
-            
-            // Imposta l'owner (utente corrente o amministratore)
-            $auth = $services->get('Omeka\AuthenticationService');
-            $user = $auth->getIdentity();
-            if ($user) {
-                $media->setOwner($user);
-            } else {
-                // Se non c'è utente autenticato, cerca l'utente admin
-                $user = $entityManager->getRepository('Omeka\Entity\User')->findOneBy(['email' => 'admin@example.com']);
+            foreach ($existing_images as $imagePath) {
+                $imageFileName = basename($imagePath);
+                $tempFileFactory = $services->get('Omeka\File\TempFileFactory');
+                $entityManager = $services->get('Omeka\EntityManager');
+                $errorStore = new \Omeka\Stdlib\ErrorStore();
+                
+                // Crea un file temporaneo
+                $tempFile = $tempFileFactory->build();
+                $tempPath = tempnam(sys_get_temp_dir(), 'omeka_');
+                copy($imagePath, $tempPath);
+                $tempFile->setTempPath($tempPath);
+                $tempFile->setSourceName(basename($imagePath));
+                
+                // Crea la richiesta API corretta
+                $request = new \Omeka\Api\Request('create', 'media');
+                $request->setContent([
+                    'o:ingester' => 'upload',
+                    'o:item' => ['o:id' => $itemId],
+                    'file_index' => 0
+                ]);
+                
+                // Crea il media
+                $media = new \Omeka\Entity\Media();
+                $media->setIngester('upload');
+                $media->setRenderer('file');
+                $media->setSource($imageFileName);
+                
+                // Imposta la data di creazione
+                $now = new \DateTime();
+                $media->setCreated($now);
+                $media->setModified($now);
+                
+                // Imposta l'owner (utente corrente o amministratore)
+                $auth = $services->get('Omeka\AuthenticationService');
+                $user = $auth->getIdentity();
                 if ($user) {
                     $media->setOwner($user);
+                } else {
+                    // Se non c'è utente autenticato, cerca l'utente admin
+                    $user = $entityManager->getRepository('Omeka\Entity\User')->findOneBy(['email' => 'admin@example.com']);
+                    if ($user) {
+                        $media->setOwner($user);
+                    }
                 }
-            }
-            
-            // Imposta l'item
-            $item = $entityManager->find('Omeka\Entity\Item', $itemId);
-            if (!$item) {
-                throw new \Exception("Item con ID $itemId non trovato");
-            }
-            $media->setItem($item);
-            
-            // Inizia una transazione
-            $entityManager->beginTransaction();
-            
-            try {
-                // Ingest del file
-                $tempFile->mediaIngestFile($media, $request, $errorStore, true);
                 
-                // Salva il media
-                $entityManager->persist($media);
-                $entityManager->flush();
-                $entityManager->commit();
+                // Imposta l'item
+                $item = $entityManager->find('Omeka\Entity\Item', $itemId);
+                if (!$item) {
+                    throw new \Exception("Item con ID $itemId non trovato");
+                }
+                $media->setItem($item);
                 
-                $this->logger()->info(sprintf(
-                    'Media creato con successo (ID: %d) per l\'item %d',
-                    $media->getId(),
-                    $itemId
-                ));
+                // Inizia una transazione
+                $entityManager->beginTransaction();
                 
-                return $media;
-                
-            } catch (\Exception $e) {
-                $entityManager->rollback();
-                throw $e;
+                try {
+                    $tempFile->mediaIngestFile($media, $request, $errorStore, true);
+                    $entityManager->persist($media);
+                    $entityManager->flush();
+                    $entityManager->commit();
+                    
+                    $this->logger()->info(sprintf(
+                        'Media creato con successo (ID: %d) per l\'item %d',
+                        $media->getId(),
+                        $itemId
+                    ));
+                    
+                } catch (\Exception $e) {
+                    $entityManager->rollback();
+                    throw $e;
+                }
             }
             
         } catch (\Exception $e) {
