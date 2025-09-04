@@ -51,23 +51,6 @@ class IndexController extends AbstractActionController
             $this->messenger()->addError('Nessun file valido caricato');
             return $this->redirect()->toRoute('admin/catalog-import');
         }
-        
-        // try {
-        //     $result = $this->processImportFile($fileData['tmp_name']);
-            
-        //     if ($result['success']) {
-        //         $this->messenger()->addSuccess('Importazione completata con successo! ' . 
-        //             $result['imported'] . ' elementi importati.');
-        //     } else {
-        //         $this->messenger()->addError('Si è verificato un errore durante l\'importazione: ' . $result['message']);
-        //     }
-            
-        // } catch (\Exception $e) {
-        //     $this->logger()->err('Errore durante l\'importazione: ' . $e->getMessage(), [
-        //         'trace' => $e->getTraceAsString()
-        //     ]);
-        //     $this->messenger()->addError('Errore durante l\'importazione: ' . $e->getMessage());
-        // }
 
         try {
             // Copia il file caricato in una directory temporanea accessibile dal job

@@ -250,14 +250,14 @@ class ImportJob extends AbstractJob
                 'property_id' => $this->getPropertyId('dcterms:identifier'),
                 '@value' => $row['id']
             ]],
-            'dcterms:title' => [[
+            'dcterms:bibliographicCitation' => [[
                 'type' => 'literal',
-                'property_id' => $this->getPropertyId('dcterms:title'),
+                'property_id' => $this->getPropertyId('dcterms:bibliographicCitation'),
                 '@value' => $row['title']
             ]],
-            'bibo:authorList' => [[
+            'dcterms:creator' => [[
                 'type' => 'literal',
-                'property_id' => $this->getPropertyId('bibo:authorList'),
+                'property_id' => $this->getPropertyId('dcterms:creator'),
                 '@value' => $row['author']
             ]],
             'dcterms:abstract' => [[
@@ -265,29 +265,31 @@ class ImportJob extends AbstractJob
                 'property_id' => $this->getPropertyId('dcterms:abstract'),
                 '@value' => $row['esemplare']
             ]],
-            'bibo:abstract' => [[
+            'bibo:shortDescription' => [[
                 'type' => 'literal',
-                'property_id' => $this->getPropertyId('bibo:abstract'),
+                'property_id' => $this->getPropertyId('bibo:shortDescription'),
                 '@value' => $row['old_collocation']
             ]],
-            'bibo:coden' => [[
-                'type' => 'literal',
-                'property_id' => $this->getPropertyId('bibo:coden'),
-                '@value' => $row['dewey_index']
-            ]],
-            'bibo:identifier' => [[
-                'type' => 'literal',
-                'property_id' => $this->getPropertyId('bibo:identifier'),
-                '@value' => $row['dewey_name']
-            ]],
+            'dcterms:subject' => [
+                [
+                    'type' => 'literal',
+                    'property_id' => $this->getPropertyId('dcterms:subject'),
+                    '@value' => $row['dewey_index']
+                ],
+                [
+                    'type' => 'literal',
+                    'property_id' => $this->getPropertyId('dcterms:subject'),
+                    '@value' => $row['dewey_name']
+                ]
+            ],
             'dcterms:date' => [[
                 'type' => 'literal',
                 'property_id' => $this->getPropertyId('dcterms:date'),
                 '@value' => $row['date']
             ]],
-            'bibo:numPages' => [[
+            'dcterms:source' => [[
                 'type' => 'literal',
-                'property_id' => $this->getPropertyId('bibo:numPages'),
+                'property_id' => $this->getPropertyId('dcterms:source'),
                 '@value' => $row['inventory']
             ]]
         ];

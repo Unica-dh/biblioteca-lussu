@@ -6,26 +6,21 @@ if ($template && $template->label() === 'Record'):
     // RIORDINAMENTO CAMPI
     $metadata = $item->values();
     $collocazione = $metadata['dcterms:description'] ?? [];
-    $authorList = $metadata['bibo:authorList'] ?? [];
-    $title = $metadata['dcterms:title'] ?? [];
+    $authorList = $metadata['dcterms:creator'] ?? [];
+    $title = $metadata['dcterms:bibliographicCitation'] ?? [];
     $esemplare = $metadata['dcterms:abstract'] ?? [];
-    $prec_coll = $metadata['bibo:abstract'] ?? [];
-    $dewey = $metadata['bibo:coden'] ?? [];
-    $dewey2 = $metadata['bibo:identifier'] ?? [];
+    $prec_coll = $metadata['bibo:shortDescription'] ?? [];
     $id = $metadata['bibo:identifier'] ?? [];
     unset($metadata['bibo:number']);
     unset($metadata['dcterms:date']);
-    unset($metadata['bibo:numPages']);
-    unset($metadata['bibo:coden']);
-    unset($metadata['bibo:identifier']);
+    unset($metadata['dcterms:source']);
+    unset($metadata['dcterms:subject']);
     $orderedMetadata = array_merge(
         ['dcterms:description' => $collocazione],
-        ['bibo:authorList' => $authorList],
-        ['dcterms:title' => $title],
+        ['dcterms:creator' => $authorList],
+        ['dcterms:bibliographicCitation' => $title],
         ['dcterms:abstract' => $esemplare],
-        ['bibo:abstract' => $prec_coll],
-        // ['bibo:coden' => $dewey],
-        // ['bibo:identifier' => $dewey2],
+        ['bibo:shortDescription' => $prec_coll],
         ['bibo:identifier' => $id],
         $metadata
     );

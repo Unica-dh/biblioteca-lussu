@@ -259,8 +259,8 @@ if ($groupings) {
             });
         } elseif ($sort === 'author') {
             usort($items, function ($a, $b) use ($valueLang, $translate, $direction) {
-                $authorA = $a->value('bibo:authorList', ['lang' => $valueLang]) ?? $translate('[Senza autore]');
-                $authorB = $b->value('bibo:authorList', ['lang' => $valueLang]) ?? $translate('[Senza autore]');
+                $authorA = $a->value('dcterms:creator', ['lang' => $valueLang]) ?? $translate('[Senza autore]');
+                $authorB = $b->value('dcterms:creator', ['lang' => $valueLang]) ?? $translate('[Senza autore]');
                 $cmp = strnatcmp($authorA, $authorB);
                 return $direction === 'desc' ? -$cmp : $cmp;
             });
@@ -276,7 +276,7 @@ if ($groupings) {
                 : $item->displayDescription(null, $valueLang);
         
             // autore (singolo)
-            $author = $item->value('bibo:authorList', ['lang' => $valueLang]);
+            $author = $item->value('dcterms:creator', ['lang' => $valueLang]);
         
             // descrizioni (tutti i valori multipli)
             $descriptions = $item->value('dcterms:description', ['all' => true, 'lang' => $valueLang]);
