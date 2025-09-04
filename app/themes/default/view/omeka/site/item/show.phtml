@@ -16,14 +16,16 @@ if ($template && $template->label() === 'Record'):
     unset($metadata['bibo:number']);
     unset($metadata['dcterms:date']);
     unset($metadata['bibo:numPages']);
+    unset($metadata['bibo:coden']);
+    unset($metadata['bibo:identifier']);
     $orderedMetadata = array_merge(
         ['dcterms:description' => $collocazione],
         ['bibo:authorList' => $authorList],
         ['dcterms:title' => $title],
         ['dcterms:abstract' => $esemplare],
         ['bibo:abstract' => $prec_coll],
-        ['bibo:coden' => $dewey],
-        ['bibo:identifier' => $dewey2],
+        // ['bibo:coden' => $dewey],
+        // ['bibo:identifier' => $dewey2],
         ['bibo:identifier' => $id],
         $metadata
     );

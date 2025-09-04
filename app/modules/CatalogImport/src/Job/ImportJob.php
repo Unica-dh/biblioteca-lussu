@@ -2,6 +2,7 @@
 namespace CatalogImport\Job;
 
 use Omeka\Job\AbstractJob;
+use RuntimeException;
 
 class ImportJob extends AbstractJob
 {
@@ -66,8 +67,8 @@ class ImportJob extends AbstractJob
 
                     $row = [
                         'ordine' => $data[0],
-                        'id' => $data[1],
-                        'image' => $data[1],
+                        'id' => !empty($data[1]) ? $data[1] : 'N/A',
+                        'image' => !empty($data[1]) ? $data[1] : 'N/A',
                         'collocation' => [
                             $data[8],
                             $data[9],
@@ -94,9 +95,11 @@ class ImportJob extends AbstractJob
 
                     $lastClass = null;
                     $itemSetId = null;
+                    $fullGrouping = '';
                     foreach ($classGrouping as $class) {
                         if ($class && $class !== '') {
-                            [$lastClass, $itemSetId] = $this->getOrCreateClassification($class, $lastClass);
+                            [$lastClass, $itemSetId] = $this->getOrCreateClassification($class, $lastClass, $fullGrouping);
+                            $fullGrouping .= $class . ', ';
                         }
                     }
 
@@ -105,7 +108,7 @@ class ImportJob extends AbstractJob
     
                 } catch (\Exception $e) {
                     $errors[] = 'Riga ' . ($imported + 1) . ': ' . $e->getMessage();
-                    $this->logger()->err('Errore durante l\'elaborazione di una riga: ' . $e->getMessage());
+                    $this->logger()->err('Errore durante l\'elaborazione di una riga: ' . $e->getMessage() . 'con dati: ' . json_encode($row));
                 }
             }
     
@@ -134,7 +137,7 @@ class ImportJob extends AbstractJob
         }
     }
 
-    protected function getOrCreateClassification($class, $parentClass = null)
+    protected function getOrCreateClassification($class, $parentClass = null, $fullGrouping = null)
     {
         $resourceTemplateId = $this->getResourceTemplateId('Classificazione');
 
@@ -145,6 +148,11 @@ class ImportJob extends AbstractJob
                     'property' => 'dcterms:title',
                     'type' => 'eq',
                     'text' => $class
+                ],
+                [
+                    'property' => 'dcterms:description',
+                    'type' => 'eq',
+                    'text' => $fullGrouping
                 ]
             ]
         ]);
@@ -160,6 +168,11 @@ class ImportJob extends AbstractJob
                     'property_id' => $this->getPropertyId('dcterms:title'),
                     '@value' => $class
                 ]],
+                'dcterms:description' => [[
+                    'type' => 'literal',
+                    'property_id' => $this->getPropertyId('dcterms:description'),
+                    '@value' => $fullGrouping
+                ]],
                 "o:resource_template" => ["o:id" => $resourceTemplateId]
             ];
             
@@ -170,10 +183,16 @@ class ImportJob extends AbstractJob
         // Crea la classificazione
         $hierarchyId = $this->getOrCreateHierarchy();
 
-        $grouping = $this->api()->search('hierarchy_grouping', [
+        $searchParams = [
             'hierarchy' => $hierarchyId,
-            'label' => $class
-        ])->getContent();
+            'label' => $class,
+        ];
+        
+        if ($parentClass !== null) {
+            $searchParams['parent_grouping'] = $parentClass;
+        }
+        
+        $grouping = $this->api()->search('hierarchy_grouping', $searchParams)->getContent();
 
         if (count($grouping) > 0) {
             $obj = $grouping[0];
