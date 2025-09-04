@@ -47,5 +47,5 @@ return [
         'invokables' => [
             'getMaxFileSize' => 'CatalogImport\View\Helper\GetMaxFileSize',
         ],
-    ],
+    ]
 ];
