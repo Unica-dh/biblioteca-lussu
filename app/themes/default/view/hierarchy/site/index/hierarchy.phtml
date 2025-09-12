@@ -190,15 +190,19 @@ if ($groupings) {
             <!-- <?php echo $this->hyperlink($translate('Advanced search'), $this->url('site/resource', ['controller' => 'item', 'action' => 'search'], true), ['class' => 'advanced-search']); ?> -->
             <!-- <?php echo $this->browse()->renderSortSelector('items'); ?> -->
 
-            <?php $params = $this->params()->fromQuery(); ?>
+            <?php 
+                $params = $this->params()->fromQuery(); 
+                $sortDefault = ($currentHierarchy->getLabel() == 'Alphabetic Classification') ? 'author' : 'number';
+                $sort = $params['sort'] ?? $sortDefault;
+            ?>
 
             <form method="get" class="sort-form" style="display:inline;">
                 <label for="sort">Ordinamento</label>
                 <select name="sort" id="sort">
-                    <option value="number" <?php echo (isset($params['sort']) && $params['sort'] === 'number') ? 'selected' : ''; ?>>
+                    <option value="number" <?php echo ($sort === 'number') ? 'selected' : ''; ?>>
                         Topografico
                     </option>
-                    <option value="author" <?php echo (isset($params['sort']) && $params['sort'] === 'author') ? 'selected' : ''; ?>>
+                    <option value="author" <?php echo ($sort === 'author') ? 'selected' : ''; ?>>
                         Per Autore
                     </option>
                 </select>
@@ -235,7 +239,7 @@ if ($groupings) {
 
         // Rifacciamo la query sugli item, ma con sort_by personalizzato
         $params = $this->params()->fromQuery();
-        $sort = $params['sort'] ?? 'number'; // default = numero
+        $sort = $params['sort'] ?? $currentHierarchy->getLabel() == 'Alphabetic Classification' ? 'author' : 'number'; // default
         $direction = $params['direction'] ?? 'asc'; // default = crescente
         
         if ($sort === 'number') {
@@ -259,8 +263,11 @@ if ($groupings) {
             });
         } elseif ($sort === 'author') {
             usort($items, function ($a, $b) use ($valueLang, $translate, $direction) {
-                $authorA = $a->value('dcterms:creator', ['lang' => $valueLang]) ?? $translate('[Senza autore]');
-                $authorB = $b->value('dcterms:creator', ['lang' => $valueLang]) ?? $translate('[Senza autore]');
+                $authorA = $a->value('dcterms:creator', ['lang' => $valueLang]);
+                $authorB = $b->value('dcterms:creator', ['lang' => $valueLang]);
+                $authorA = $authorA ?: ($a->value('dcterms:alternative', ['lang' => $valueLang]) ?? $translate('[Senza autore]'));
+                $authorB = $authorB ?: ($b->value('dcterms:alternative', ['lang' => $valueLang]) ?? $translate('[Senza autore]'));
+            
                 $cmp = strnatcmp($authorA, $authorB);
                 return $direction === 'desc' ? -$cmp : $cmp;
             });

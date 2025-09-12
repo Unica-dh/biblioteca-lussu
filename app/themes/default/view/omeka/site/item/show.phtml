@@ -6,6 +6,7 @@ if ($template && $template->label() === 'Record'):
     // RIORDINAMENTO CAMPI
     $metadata = $item->values();
     $collocazione = $metadata['dcterms:description'] ?? [];
+    $nInv = $metadata['dcterms:source'] ?? [];
     $authorList = $metadata['dcterms:creator'] ?? [];
     $title = $metadata['dcterms:bibliographicCitation'] ?? [];
     $esemplare = $metadata['dcterms:abstract'] ?? [];
@@ -13,10 +14,10 @@ if ($template && $template->label() === 'Record'):
     $id = $metadata['bibo:identifier'] ?? [];
     unset($metadata['bibo:number']);
     unset($metadata['dcterms:date']);
-    unset($metadata['dcterms:source']);
     unset($metadata['dcterms:subject']);
     $orderedMetadata = array_merge(
         ['dcterms:description' => $collocazione],
+        ['dcterms:source' => $nInv],
         ['dcterms:creator' => $authorList],
         ['dcterms:bibliographicCitation' => $title],
         ['dcterms:abstract' => $esemplare],
@@ -129,47 +130,50 @@ if ($template && $template->label() === 'Record'):
 </style>
 
 <script>
-document.addEventListener("DOMContentLoaded", function () {
-  // 1. Aggiungi toggle ai nodi con figli
-  document.querySelectorAll(".hierarchy-list li").forEach(function (li) {
-    if (li.querySelector("ul")) {
-      let toggle = document.createElement("span");
-      toggle.textContent = "+";
-      toggle.classList.add("toggle");
-      li.insertBefore(toggle, li.firstChild);
+  function elaborateHierarchy() {
+    // 1. Aggiungi toggle ai nodi con figli
+    document.querySelectorAll(".hierarchy-list li").forEach(function (li) {
+      if (li.querySelector("ul")) {
+        let toggle = document.createElement("span");
+        toggle.textContent = "+";
+        toggle.classList.add("toggle");
+        li.insertBefore(toggle, li.firstChild);
 
-      toggle.addEventListener("click", function () {
-        li.classList.toggle("open");
-        toggle.textContent = li.classList.contains("open") ? "–" : "+";
-      });
-    }
-  });
+        toggle.addEventListener("click", function () {
+          li.classList.toggle("open");
+          toggle.textContent = li.classList.contains("open") ? "–" : "+";
+        });
+      }
+    });
 
-  // 2. Trova link attivo tramite <b>
-  let activeLink = document.querySelector(".hierarchy-list b a");
-  if (activeLink) {
-    activeLink.classList.add("active");
+    // 2. Trova link attivo tramite <b>
+    let activeLink = document.querySelector(".hierarchy-list b a");
+    if (activeLink) {
+      activeLink.classList.add("active");
 
-    // 3. Espandi tutti i genitori
-    let li = activeLink.closest("li");
-    while (li) {
-      li.classList.add("open");
-      let toggle = li.querySelector(".toggle");
-      if (toggle) toggle.textContent = "–";
-      li = li.parentElement.closest("li");
+      // 3. Espandi tutti i genitori
+      let li = activeLink.closest("li");
+      while (li) {
+        li.classList.add("open");
+        let toggle = li.querySelector(".toggle");
+        if (toggle) toggle.textContent = "–";
+        li = li.parentElement.closest("li");
+      }
     }
   }
-});
-</script>
-<script>
-    document.addEventListener("DOMContentLoaded", function () {
-        let picker = document.querySelector("#hierarchy-picker .hierarchies");
-        let printer = document.querySelector("#hierarchy-printer");
 
-        if (picker && printer) {
-            // Clona l'intero elemento, incluso il div
-            let clone = picker.cloneNode(true); // true = copia anche i figli
-            printer.appendChild(clone); // inserisci il clone dentro printer
-        }
-    });
+  document.addEventListener("DOMContentLoaded", function () {
+    let picker = document.querySelector("#hierarchy-picker .hierarchies");
+    let printer = document.querySelector("#hierarchy-printer");
+
+    if (picker && printer) {
+      let clone = picker.cloneNode(true);
+      let firstul = clone.querySelector("ul");
+      if (firstul) firstul.remove();
+
+      printer.appendChild(clone);
+    }
+    
+    elaborateHierarchy();
+  });
 </script>

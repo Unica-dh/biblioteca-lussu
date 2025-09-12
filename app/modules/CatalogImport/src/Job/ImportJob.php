@@ -74,7 +74,8 @@ class ImportJob extends AbstractJob
                             $data[9],
                             $data[10]
                         ],
-                        'author' => !empty($data[11]) ? $data[11] : 'Anonimo',
+                        'author' => $data[11],
+                        'alternative' => empty($data[11]) ? $data[12] : '', // TODO: da sistemare con nuova colonna
                         'title' => $data[12],
                         'esemplare' => $data[13],
                         'old_collocation' => $data[14],
@@ -83,6 +84,20 @@ class ImportJob extends AbstractJob
                         'date' => $data[17],
                         'inventory' => $data[18]
                     ];
+
+                    $letter = !empty($data[11])
+                        ? mb_substr($data[11], 0, 1, 'UTF-8')
+                        : (!empty($data[12]) ? mb_substr($data[12], 0, 1, 'UTF-8') : 'A');
+
+                    if ($letter) {
+                        $letter = transliterator_transliterate('Any-Latin; Latin-ASCII; Upper()', $letter);
+                    }
+
+                    if (empty($letter) || !ctype_alpha($letter)) {
+                        $letter = 'A';
+                    }
+
+                    $alphaItemSetId = $this->getOrCreateAlphabeticGrouping($letter); // Crea la classificazione alfabetica
 
                     $classGrouping = [
                         $data[2],
@@ -103,7 +118,7 @@ class ImportJob extends AbstractJob
                         }
                     }
 
-                    $this->createItem($row, $itemSetId);
+                    $this->createItem($row, $itemSetId, $alphaItemSetId);
                     $imported++;
     
                 } catch (\Exception $e) {
@@ -218,25 +233,95 @@ class ImportJob extends AbstractJob
         return [$groupingId, $itemSet->id()];
     }
 
+    protected function getOrCreateHierarchyByLabel(string $label): int
+    {
+        $connection = $this->getServiceLocator()->get('Omeka\Connection');
+        $sql = 'SELECT id FROM hierarchy WHERE label = :label LIMIT 1';
+        $id = $connection->fetchOne($sql, ['label' => $label]);
+    
+        if ($id) {
+            return (int) $id;
+        }
+
+        $connection->insert('hierarchy', [
+            'label' => $label,
+            'position' => 0,
+        ]);
+        $id = (int) $connection->lastInsertId();
+
+        return $id;
+    }  
+    
     protected function getOrCreateHierarchy()
     {
-        $response = $this->api()->search('hierarchy', ['label' => 'Dewey Classification']);
-        $hierarchy = $response->getContent();
+        return $this->getOrCreateHierarchyByLabel('Dewey Classification');
+    }
+    
+    protected function getOrCreateAlphabeticHierarchy()
+    {
+        return $this->getOrCreateHierarchyByLabel('Alphabetic Classification');
+    }    
+
+    protected function getOrCreateAlphabeticGrouping($class)
+    {
+        $itemSetId = $this->getOrCreateAlphabeticItemSet($class);
+        $hierarchyId = $this->getOrCreateAlphabeticHierarchy();
         
-        if (empty($hierarchy)) {
-            $response = $this->api()->create('hierarchy', [
-                'o:label' => 'Dewey Classification'
-            ]);
-            $hierarchy = $response->getContent();
-        } else {
-            $hierarchy = $hierarchy[0];
+        $searchParams = [
+            'hierarchy' => $hierarchyId,
+            'item_set' => $itemSetId,
+            'label' => $class,
+        ];
+        
+        $grouping = $this->api()->search('hierarchy_grouping', $searchParams)->getContent();
+        if (!count($grouping) > 0) {
+            $data = [
+                'hierarchy' => $hierarchyId,
+                'item_set' => $itemSetId,
+                'label' => $class,
+            ];
+        
+            $this->api()->create('hierarchy_grouping', $data);
         }
-        
-        $hierarchyId = is_object($hierarchy) ? $hierarchy->id() : $hierarchy['id'];
-        return $hierarchyId;
+
+        return $itemSetId;
     }
 
-    protected function createItem($row, $grouping)
+    protected function getOrCreateAlphabeticItemSet($class)
+    {
+        $resourceTemplateId = $this->getResourceTemplateId('Ordine Alfabetico');
+
+        $response = $this->api()->search('item_sets', [
+            'o:resource_template' => ["o:id" => $resourceTemplateId],
+            'property' => [[
+                'property' => 'dcterms:title',
+                'type' => 'eq',
+                'text' => $class
+            ]]
+        ]);
+
+        // Recupera/Crea l'item set
+        if (count($response->getContent()) > 0) {
+            $itemSet = $response->getContent()[0];
+        } else {
+            $itemSetData = [
+                'o:is_public' => true,
+                'dcterms:title' => [[
+                    'type' => 'literal',
+                    'property_id' => $this->getPropertyId('dcterms:title'),
+                    '@value' => $class
+                ]],
+                "o:resource_template" => ["o:id" => $resourceTemplateId]
+            ];
+
+            $response = $this->api()->create('item_sets', $itemSetData);
+            $itemSet = $response->getContent();
+        }
+
+        return $itemSet->id();
+    }
+
+    protected function createItem($row, $grouping, $alphaItemSetId)
     {
         $itemData = [
             'o:is_public' => true,
@@ -302,7 +387,10 @@ class ImportJob extends AbstractJob
             ];
         }
 
-        $itemData['o:item_set'] = [['o:id' => $grouping]];
+        $itemData['o:item_set'] = [
+            ['o:id' => $grouping],
+            ['o:id' => $alphaItemSetId]
+        ];
         $itemData['o:resource_template'] = ["o:id" => $this->getResourceTemplateId('Record')];
         
         $item = $this->api()->create('items', $itemData);
