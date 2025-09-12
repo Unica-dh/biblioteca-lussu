@@ -280,17 +280,23 @@ if ($groupings) {
         
             // descrizioni (tutti i valori multipli)
             $descriptions = $item->value('dcterms:description', ['all' => true, 'lang' => $valueLang]);
+
+            // esemplare (tutti i valori multipli)
+            $esemplare = $item->value('dcterms:abstract', ['all' => true, 'lang' => $valueLang]);
         ?>
             <li class="item resource">
                 <?php
                 $linkContent = sprintf(
-                    '%s%s%s<span class="resource-name">%s</span>',
+                    '%s%s%s%s<span class="resource-name">%s</span>',
                     $thumbnail($item, 'square'),
                     $author ? '<div class="resource-author">' . $escape($author) . '</div>' : '',
                     !empty($descriptions) 
                         ? '<div class="resource-descriptions">' . implode(' | ', array_map($escape, $descriptions)) . '</div>'
                         : '',
-                    $escape($heading)
+                    $escape($heading),
+                    !empty($esemplare) 
+                        ? '<div class="resource-descriptions">' . implode(' | ', array_map($escape, $esemplare)) . '</div>'
+                        : '',
                 );
         
                 echo $item->linkRaw($linkContent, null, ['class' => 'resource-link']);
