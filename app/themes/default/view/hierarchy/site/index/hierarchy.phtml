@@ -160,35 +160,117 @@ if ($groupings) {
     $hierarchyItemSets = $iterate($groupings, $itemSet, $siteItemSetArray);
     echo '</div>';
     echo '<div class="hierarchy-item-sets">';
-
-    // if (count($hierarchyItemSets) == 1) {
-    //     echo 'Contains resources from: ';
-    //     foreach ($hierarchyItemSets as $itemSet) {
-    //         echo $itemSet->link($itemSet->displayTitle());
-    //     }
-    // } else if (count($hierarchyItemSets) > 1) {
-    //     $finalItemSet = end($hierarchyItemSets);
-    //     echo 'Contains resources from: ';
-    //     foreach ($hierarchyItemSets as $itemSet) {
-    //         echo $itemSet->link($itemSet->displayTitle());
-    //         if ($itemSet != $finalItemSet) {
-    //             echo ', ';
-    //         }
-    //     }
-    // }
     echo '</div></div>';
 }
 ?>
 
     <div class="hierarchy-items">
-        <?php echo '<h3>' . $escape($translate('Items')) . '</h3>'; ?>
-
-        <!-- <?php echo $this->searchFilters(); ?> -->
+        <!-- <?php echo '<h3>' . $escape($translate('Items')) . '</h3>'; ?> -->
 
         <?php 
-            $params = $this->params()->fromQuery(); 
-            $sortDefault = ($currentHierarchy->getLabel() == 'Alphabetic Classification') ? 'author' : 'number';
-            $sort = $params['sort'] ?? $sortDefault;
+            // Parametri UI
+            $params     = $this->params()->fromQuery(); 
+            $page       = isset($params['page']) ? (int)$params['page'] : 1;
+            $perPage    = isset($params['per_page']) ? (int)$params['per_page'] : 25;
+            $sortDefault= ($currentHierarchy->getLabel() == 'Alphabetic Classification') ? 'author' : 'number';
+            $sort       = $params['sort'] ?? $sortDefault;
+            $direction  = $params['direction'] ?? 'asc';
+
+            // ====== RACCOLTA GLOBALE ITEMS PER IL GROUPING CORRENTE ======
+            // 1) prendi tutti i grouping della gerarchia corrente
+            $allGroupingsForCurrent = $this->api()->search('hierarchy_grouping', [
+                'hierarchy' => $hierarchyGrouping->getHierarchy(),
+                'sort_by'   => 'position'
+            ])->getContent();
+
+            // indicizza per id e per parent
+            $byId = [];
+            $byParent = [];
+            foreach ($allGroupingsForCurrent as $g) {
+                $byId[$g->id()] = $g;
+                $byParent[$g->getParentGrouping()][] = $g;
+            }
+
+            // 2) visita il grouping selezionato e tutti i suoi discendenti
+            $targetId = $hierarchyGrouping->id();
+            $queue = [$targetId];
+            $visited = [];
+            $itemSetIds = [];
+
+            while ($queue) {
+                $gid = array_shift($queue);
+                if (isset($visited[$gid])) continue;
+                $visited[$gid] = true;
+
+                if (isset($byId[$gid])) {
+                    $gg = $byId[$gid];
+                    if ($gg->getItemSet()) {
+                        $setId = $gg->getItemSet()->id();
+                        // escludi set non assegnati al sito
+                        if (!$siteItemSetArray || in_array($setId, $siteItemSetArray)) {
+                            $itemSetIds[] = $setId;
+                        }
+                    }
+                }
+                if (isset($byParent[$gid])) {
+                    foreach ($byParent[$gid] as $childG) {
+                        $queue[] = $childG->id();
+                    }
+                }
+            }
+            $itemSetIds = array_values(array_unique($itemSetIds));
+
+            // 3) recupera TUTTI gli items (senza limite) filtrati per item set del grouping (e fulltext)
+            $searchArgs = [
+                'site_id'      => $this->currentSite()->id(),
+                'item_set_id'  => $itemSetIds,
+                'per_page'     => 0,
+            ];
+            if (!empty($params['fulltext_search'])) {
+                $searchArgs['fulltext_search'] = $params['fulltext_search'];
+            }
+            $allResponse = $this->api()->search('items', $searchArgs);
+            $allItems = $allResponse->getContent();
+
+            // 4) ORDINAMENTO GLOBALE (case-insensitive dove ha senso)
+            if ($sort === 'number') {
+                usort($allItems, function ($a, $b) use ($direction) {
+                    $valA = $a->value('bibo:number');
+                    $valB = $b->value('bibo:number');
+
+                    // metti i null in fondo
+                    if ($valA === null && $valB === null) return 0;
+                    if ($valA === null) return 1;
+                    if ($valB === null) return -1;
+
+                    $valA = trim((string) $valA);
+                    $valB = trim((string) $valB);
+
+                    if (is_numeric($valA) && is_numeric($valB)) {
+                        $cmp = (int)$valA <=> (int)$valB;
+                    } else {
+                        // confronto naturale case-insensitive
+                        $cmp = strnatcasecmp($valA, $valB);
+                    }
+                    return $direction === 'desc' ? -$cmp : $cmp;
+                });
+            } else { // 'author' (o fallback)
+                usort($allItems, function ($a, $b) use ($direction, $valueLang, $translate) {
+                    $authorA = $a->value('dcterms:creator', ['lang' => $valueLang]);
+                    $authorB = $b->value('dcterms:creator', ['lang' => $valueLang]);
+
+                    $authorA = $authorA ?: ($a->value('dcterms:alternative', ['lang' => $valueLang]) ?? $translate('[Senza autore]'));
+                    $authorB = $authorB ?: ($b->value('dcterms:alternative', ['lang' => $valueLang]) ?? $translate('[Senza autore]'));
+
+                    $cmp = strnatcasecmp($authorA, $authorB); // case-insensitive
+                    return $direction === 'desc' ? -$cmp : $cmp;
+                });
+            }
+
+            // 5) PAGINAZIONE MANUALE DOPO ORDINAMENTO
+            $total  = count($allItems);
+            $offset = max(0, ($page - 1) * $perPage);
+            $items  = array_slice($allItems, $offset, $perPage);
         ?>
 
         <form method="get" class="sort-form" style="margin: 1rem 0;">
@@ -201,7 +283,7 @@ if ($groupings) {
                         type="text" 
                         id="fulltext_search" 
                         name="fulltext_search" 
-                        value="<?php echo $params['fulltext_search'] ?? '' ?>"
+                        value="<?php echo $escape($params['fulltext_search'] ?? '') ?>"
                         style="padding: 0.4rem; min-width: 200px;"
                     >
                 </div>
@@ -221,12 +303,21 @@ if ($groupings) {
                 <div style="display: flex; flex-direction: column;">
                     <label for="direction">Direzione</label>
                     <select name="direction" id="direction" style="padding: 0.4rem;">
-                        <option value="asc" <?php echo (isset($params['direction']) && $params['direction'] === 'asc') ? 'selected' : ''; ?>>
+                        <option value="asc" <?php echo ($direction === 'asc') ? 'selected' : ''; ?>>
                             Crescente
                         </option>
-                        <option value="desc" <?php echo (isset($params['direction']) && $params['direction'] === 'desc') ? 'selected' : ''; ?>>
+                        <option value="desc" <?php echo ($direction === 'desc') ? 'selected' : ''; ?>>
                             Decrescente
                         </option>
+                    </select>
+                </div>
+
+                <div style="display: flex; flex-direction: column;">
+                    <label for="per_page">Per pagina</label>
+                    <select name="per_page" id="per_page" style="padding:0.4rem;">
+                        <?php foreach ([12, 25, 50, 100] as $pp): ?>
+                            <option value="<?php echo $pp; ?>" <?php echo ($perPage == $pp) ? 'selected' : ''; ?>><?php echo $pp; ?></option>
+                        <?php endforeach; ?>
                     </select>
                 </div>
 
@@ -246,7 +337,7 @@ if ($groupings) {
 
             <?php 
             // mantieni altri parametri della query
-            $exclude = ['sort', 'direction', 'fulltext_search'];
+            $exclude = ['sort', 'direction', 'fulltext_search', 'per_page', 'page'];
             foreach ($params as $key => $val) {
                 if (!in_array($key, $exclude, true)) {
                     echo '<input type="hidden" name="' . $escape($key) . '" value="' . $escape($val) . '">';
@@ -256,9 +347,7 @@ if ($groupings) {
         </form>
 
         <div class="browse-controls">
-            <?php echo $this->pagination(); ?>
-            <!-- <?php echo $this->hyperlink($translate('Advanced search'), $this->url('site/resource', ['controller' => 'item', 'action' => 'search'], true), ['class' => 'advanced-search']); ?> -->
-            <!-- <?php echo $this->browse()->renderSortSelector('items'); ?> -->
+            <?php echo $this->pagination(null, $total, $page, $perPage); ?>
         </div>
 
         <?php $this->trigger('view.browse.before'); ?>
@@ -266,42 +355,6 @@ if ($groupings) {
         <?php
         $headingTerm = $this->siteSetting('browse_heading_property_term');
         $bodyTerm = $this->siteSetting('browse_body_property_term');
-
-        // Rifacciamo la query sugli item, ma con sort_by personalizzato
-        $params = $this->params()->fromQuery();
-        $sort = $params['sort'] ?? $currentHierarchy->getLabel() == 'Alphabetic Classification' ? 'author' : 'number'; // default
-        $direction = $params['direction'] ?? 'asc'; // default = crescente
-        
-        if ($sort === 'number') {
-            usort($items, function ($a, $b) use ($direction) {
-                $valA = $a->value('bibo:number');
-                $valB = $b->value('bibo:number');
-        
-                if ($valA === null) return 1;
-                if ($valB === null) return -1;
-        
-                $valA = trim((string) $valA);
-                $valB = trim((string) $valB);
-        
-                if (is_numeric($valA) && is_numeric($valB)) {
-                    $cmp = (int)$valA <=> (int)$valB;
-                } else {
-                    $cmp = strnatcmp($valA, $valB);
-                }
-        
-                return $direction === 'desc' ? -$cmp : $cmp;
-            });
-        } elseif ($sort === 'author') {
-            usort($items, function ($a, $b) use ($valueLang, $translate, $direction) {
-                $authorA = $a->value('dcterms:creator', ['lang' => $valueLang]);
-                $authorB = $b->value('dcterms:creator', ['lang' => $valueLang]);
-                $authorA = $authorA ?: ($a->value('dcterms:alternative', ['lang' => $valueLang]) ?? $translate('[Senza autore]'));
-                $authorB = $authorB ?: ($b->value('dcterms:alternative', ['lang' => $valueLang]) ?? $translate('[Senza autore]'));
-            
-                $cmp = strnatcmp($authorA, $authorB);
-                return $direction === 'desc' ? -$cmp : $cmp;
-            });
-        }
 
         foreach ($items as $item): 
             $heading = $headingTerm 
@@ -333,7 +386,7 @@ if ($groupings) {
                     $escape($heading),
                     !empty($esemplare) 
                         ? '<div class="resource-descriptions">' . implode(' | ', array_map($escape, $esemplare)) . '</div>'
-                        : '',
+                        : ''
                 );
         
                 echo $item->linkRaw($linkContent, null, ['class' => 'resource-link']);
@@ -343,7 +396,7 @@ if ($groupings) {
 
         </ul>
         <div class="browse-controls">
-            <?php echo $this->pagination(); ?>
+            <?php echo $this->pagination(null, $total, $page, $perPage); ?>
         </div>
         <?php $this->trigger('view.browse.after'); ?>
     </div>
