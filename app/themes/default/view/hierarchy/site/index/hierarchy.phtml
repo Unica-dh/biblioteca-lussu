@@ -183,52 +183,82 @@ if ($groupings) {
     <div class="hierarchy-items">
         <?php echo '<h3>' . $escape($translate('Items')) . '</h3>'; ?>
 
-        <?php echo $this->searchFilters(); ?>
+        <!-- <?php echo $this->searchFilters(); ?> -->
+
+        <?php 
+            $params = $this->params()->fromQuery(); 
+            $sortDefault = ($currentHierarchy->getLabel() == 'Alphabetic Classification') ? 'author' : 'number';
+            $sort = $params['sort'] ?? $sortDefault;
+        ?>
+
+        <form method="get" class="sort-form" style="margin: 1rem 0;">
+            <div style="display: flex; gap: 1rem; align-items: flex-end; flex-wrap: wrap;">
+                
+                <div style="display: flex; flex-direction: column;">
+                    <label for="fulltext_search">Ricerca testuale</label>
+                    <input 
+                        placeholder="Cerca" 
+                        type="text" 
+                        id="fulltext_search" 
+                        name="fulltext_search" 
+                        value="<?php echo $params['fulltext_search'] ?? '' ?>"
+                        style="padding: 0.4rem; min-width: 200px;"
+                    >
+                </div>
+
+                <div style="display: flex; flex-direction: column;">
+                    <label for="sort">Ordinamento</label>
+                    <select name="sort" id="sort" style="padding: 0.4rem;">
+                        <option value="number" <?php echo ($sort === 'number') ? 'selected' : ''; ?>>
+                            Topografico
+                        </option>
+                        <option value="author" <?php echo ($sort === 'author') ? 'selected' : ''; ?>>
+                            Per Autore
+                        </option>
+                    </select>
+                </div>
+
+                <div style="display: flex; flex-direction: column;">
+                    <label for="direction">Direzione</label>
+                    <select name="direction" id="direction" style="padding: 0.4rem;">
+                        <option value="asc" <?php echo (isset($params['direction']) && $params['direction'] === 'asc') ? 'selected' : ''; ?>>
+                            Crescente
+                        </option>
+                        <option value="desc" <?php echo (isset($params['direction']) && $params['direction'] === 'desc') ? 'selected' : ''; ?>>
+                            Decrescente
+                        </option>
+                    </select>
+                </div>
+
+                <div style="display: flex; flex-direction: column;">
+                    <label>&nbsp;</label>
+                    <div style="display: flex; gap: 0.5rem;">
+                        <button type="submit" style="padding: 0.5rem 1rem;">Applica</button>
+                        <button type="button" 
+                                onclick="window.location.href='<?php echo $this->url(null, [], ['query' => []], true); ?>'"
+                                style="padding: 0.5rem 1rem; background:#eee; border:1px solid #ccc; border-radius:4px;">
+                            Ripristina
+                        </button>
+                    </div>
+                </div>
+
+            </div>
+
+            <?php 
+            // mantieni altri parametri della query
+            $exclude = ['sort', 'direction', 'fulltext_search'];
+            foreach ($params as $key => $val) {
+                if (!in_array($key, $exclude, true)) {
+                    echo '<input type="hidden" name="' . $escape($key) . '" value="' . $escape($val) . '">';
+                }
+            }
+            ?>
+        </form>
 
         <div class="browse-controls">
             <?php echo $this->pagination(); ?>
             <!-- <?php echo $this->hyperlink($translate('Advanced search'), $this->url('site/resource', ['controller' => 'item', 'action' => 'search'], true), ['class' => 'advanced-search']); ?> -->
             <!-- <?php echo $this->browse()->renderSortSelector('items'); ?> -->
-
-            <?php 
-                $params = $this->params()->fromQuery(); 
-                $sortDefault = ($currentHierarchy->getLabel() == 'Alphabetic Classification') ? 'author' : 'number';
-                $sort = $params['sort'] ?? $sortDefault;
-            ?>
-
-            <form method="get" class="sort-form" style="display:inline;">
-                <label for="sort">Ordinamento</label>
-                <select name="sort" id="sort">
-                    <option value="number" <?php echo ($sort === 'number') ? 'selected' : ''; ?>>
-                        Topografico
-                    </option>
-                    <option value="author" <?php echo ($sort === 'author') ? 'selected' : ''; ?>>
-                        Per Autore
-                    </option>
-                </select>
-
-                <!-- <label for="direction">Direzione:</label> -->
-                <select name="direction" id="direction">
-                    <option value="asc" <?php echo (isset($params['direction']) && $params['direction'] === 'asc') ? 'selected' : ''; ?>>
-                        Crescente
-                    </option>
-                    <option value="desc" <?php echo (isset($params['direction']) && $params['direction'] === 'desc') ? 'selected' : ''; ?>>
-                        Decrescente
-                    </option>
-                </select>
-
-                <button type="submit">Applica</button>
-
-                <?php 
-                // mantieni altri parametri della query
-                foreach ($params as $key => $val) {
-                    if ($key !== 'sort' && $key !== 'direction') {
-                        echo '<input type="hidden" name="' . $escape($key) . '" value="' . $escape($val) . '">';
-                    }
-                }
-                ?>
-            </form>
-
         </div>
 
         <?php $this->trigger('view.browse.before'); ?>
