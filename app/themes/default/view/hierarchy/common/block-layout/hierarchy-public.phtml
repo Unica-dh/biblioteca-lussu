@@ -19,7 +19,7 @@ $filterLocale = (bool) $this->siteSetting('filter_locale_values');
 $lang = $this->lang();
 $valueLang = $filterLocale ? [$lang, ''] : null;
 
-// recupera tutti i groupings della gerarchia (servirà sia per il menu sia per i counts/itemset)
+// recupera tutti i groupings della gerarchia
 $allGroupings = $this->api()->search('hierarchy_grouping', [
   'hierarchy' => $hierarchy->id(),
   'sort_by' => 'position',
@@ -86,7 +86,6 @@ $allGroupings = $this->api()->search('hierarchy_grouping', [
           }
         };
 
-        // $hierarchyData è fornito dal modulo/block; lo passiamo alla funzione ricorsiva
         $iterate($hierarchyData);
         ?>
       </ul>
@@ -95,7 +94,7 @@ $allGroupings = $this->api()->search('hierarchy_grouping', [
 
   <div class="hierarchy-items">
     <?php
-    // costruzione della lista di item_set id collegati alla gerarchia
+    // costruzione lista item_set id collegati
     $itemSetIds = [];
     foreach ($allGroupings as $g) {
       if ($g->getItemSet()) {
@@ -104,11 +103,10 @@ $allGroupings = $this->api()->search('hierarchy_grouping', [
     }
     $itemSetIds = array_unique($itemSetIds);
 
-    // parametri di query/paginazione
+    // parametri query/paginazione
     $params = $this->params()->fromQuery();
     $page = isset($params['page']) ? (int)$params['page'] : 1;
 
-    // per_page da query con sanitizzazione + valori ammessi
     $allowedPerPage = [12, 25, 50, 100];
     $perPage = isset($params['per_page']) ? (int)$params['per_page'] : 25;
     if (!in_array($perPage, $allowedPerPage, true)) {
@@ -119,17 +117,39 @@ $allGroupings = $this->api()->search('hierarchy_grouping', [
     $sort = $params['sort'] ?? $sortDefault;
     $direction = $params['direction'] ?? 'asc';
 
+    // 🔹 Aggiungiamo i filtri per property
+    $propertyFilters = [];
+    if (!empty($params['filter_date'])) {
+      $propertyFilters[] = [
+        'property' => 'dcterms:date',
+        'type' => 'in',
+        'text' => $params['filter_date'],
+      ];
+    }
+    if (!empty($params['filter_author'])) {
+      $propertyFilters[] = [
+        'property' => 'dcterms:creator',
+        'type' => 'in',
+        'text' => $params['filter_author'],
+      ];
+    }
+
     // recupero TUTTI gli item della gerarchia (senza limite)
-    $responseAll = $this->api()->search('items', [
+    $searchParams = [
       'site_id' => $this->currentSite()->id(),
       'item_set_id' => $itemSetIds,
       'per_page' => 0,
       'fulltext_search' => $params['fulltext_search'] ?? null,
-    ]);
+    ];
+    if ($propertyFilters) {
+      $searchParams['property'] = $propertyFilters;
+    }
+
+    $responseAll = $this->api()->search('items', $searchParams);
     $allItems = $responseAll->getContent();
     $total = count($allItems);
 
-    // ordinamento custom globale
+    // ordinamento custom
     if ($sort === 'number') {
       usort($allItems, function ($a, $b) use ($direction) {
         $valA = $a->value('bibo:number');
@@ -139,7 +159,7 @@ $allGroupings = $this->api()->search('hierarchy_grouping', [
         if (is_numeric($valA) && is_numeric($valB)) {
           $cmp = (int)$valA <=> (int)$valB;
         } else {
-          $cmp = strnatcasecmp($valA, $valB); // case-insensitive
+          $cmp = strnatcasecmp($valA, $valB);
         }
         return $direction === 'desc' ? -$cmp : $cmp;
       });
@@ -147,7 +167,7 @@ $allGroupings = $this->api()->search('hierarchy_grouping', [
       usort($allItems, function ($a, $b) use ($direction, $valueLang) {
         $authorA = $a->value('dcterms:creator', ['lang' => $valueLang]) ?: ($a->value('dcterms:alternative', ['lang' => $valueLang]) ?? '[Senza autore]');
         $authorB = $b->value('dcterms:creator', ['lang' => $valueLang]) ?: ($b->value('dcterms:alternative', ['lang' => $valueLang]) ?? '[Senza autore]');
-        $cmp = strnatcasecmp($authorA, $authorB); // case-insensitive
+        $cmp = strnatcasecmp($authorA, $authorB);
         return $direction === 'desc' ? -$cmp : $cmp;
       });
     }
@@ -157,17 +177,35 @@ $allGroupings = $this->api()->search('hierarchy_grouping', [
     $items = array_slice($allItems, $offset, $perPage);
     ?>
 
-    <!-- <h3><?= $escape($this->translate('Totale righe:')) . ' ' . (int)$total; ?></h3> -->
-
     <form method="GET" class="hierarchy-filters-form" style="margin-bottom:1rem;">
-      <div style="display: flex; gap: 1rem; align-items: flex-end; flex-wrap: wrap;">
+      <div style="display:flex; gap:1rem; align-items:flex-end; flex-wrap:wrap;">
+
         <div style="display:flex; flex-direction:column;">
           <label for="fulltext_search"><?= $escape($this->translate('Ricerca testuale')); ?></label>
           <input type="text" name="fulltext_search" id="fulltext_search"
             value="<?= $escape($params['fulltext_search'] ?? ''); ?>"
-            placeholder="<?= $escape($this->translate('Cerca')); ?>"
+            placeholder="<?= $escape($this->translate('Cerca in tutti i campi')); ?>"
             style="padding:0.4rem; min-width:200px;">
         </div>
+
+        <div style="display:flex; flex-direction:column;">
+          <label for="filter_author"><?= $escape($this->translate('Autore')); ?></label>
+          <input type="text" name="filter_author" id="filter_author"
+            value="<?= $escape($params['filter_author'] ?? ''); ?>"
+            placeholder="<?= $escape($this->translate('Cerca per autore')); ?>"
+            style="padding:0.4rem; min-width:200px;">
+        </div>
+
+        <div style="display:flex; flex-direction:column;">
+          <label for="filter_date"><?= $escape($this->translate('Anno')); ?></label>
+          <input type="text" name="filter_date" id="filter_date"
+            value="<?= $escape($params['filter_date'] ?? ''); ?>"
+            placeholder="<?= $escape($this->translate('Cerca per anno')); ?>"
+            style="padding:0.4rem; min-width:120px;">
+        </div>
+
+      </div>
+      <div style="display:flex; gap:1rem; align-items:flex-end; flex-wrap:wrap;">
 
         <div style="display:flex; flex-direction:column;">
           <label for="sort"><?= $escape($this->translate('Ordinamento')); ?></label>
@@ -208,8 +246,7 @@ $allGroupings = $this->api()->search('hierarchy_grouping', [
       </div>
 
       <?php
-      // mantieni altri parametri della query come hidden (escludendo quelli del form)
-      $exclude = ['sort', 'direction', 'fulltext_search', 'per_page', 'page'];
+      $exclude = ['sort', 'direction', 'fulltext_search', 'per_page', 'page', 'filter_date', 'filter_author'];
       foreach ($params as $k => $v) {
         if (!in_array($k, $exclude, true)) {
           echo '<input type="hidden" name="' . $escape($k) . '" value="' . $escape($v) . '">';
@@ -217,6 +254,8 @@ $allGroupings = $this->api()->search('hierarchy_grouping', [
       }
       ?>
     </form>
+
+    <h3><?= $escape($this->translate('Totale risultati:')) . ' ' . (int)$total; ?></h3>
 
     <div class="browse-controls" style="margin-bottom:1rem;">
       <?php echo $this->pagination(null, $total, $page, $perPage); ?>

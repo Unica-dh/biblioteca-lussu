@@ -21,294 +21,310 @@ if ($hierarchyGrouping->getLabel()) {
 ?>
 
 <div class="hierarchy-row">
-<?php 
-// Iterate through groupings to create nested list in metadata sidebar
-$iterate = function ($groupings, $itemSet, $siteItemSetArray) use (&$iterate, &$allGroupings, &$printedGroupings, &$currentHierarchy, &$childCount, &$hierarchyItemSets, $hierarchyGrouping, $valueLang, $hierarchyHeadingLevel) {
-    foreach ($groupings as $key => $grouping) {
-        // Continue if grouping has already been printed
-        if (isset($printedGroupings) && in_array($grouping, $printedGroupings)) {
-            continue;
-        }
-
-        if ($currentHierarchy != $grouping->getHierarchy()) {
-            if (!is_null($currentHierarchy)) {
-                echo '</ul>';
-            }
-            $currentHierarchy = $grouping->getHierarchy();
-            // Show label if hierarchy_show_label checked in config
-            if ($this->siteSetting('hierarchy_show_label') && $currentHierarchy->getLabel()) {
-                echo "<$hierarchyHeadingLevel>" . $currentHierarchy->getLabel() . "</$hierarchyHeadingLevel>";
-            }
-            echo '<ul class="hierarchy-list">';
-
-            $allGroupings = $this->api()->search('hierarchy_grouping', ['hierarchy' => $currentHierarchy, 'sort_by' => 'position'])->getContent();
-            $iterate($allGroupings, $itemSet, $siteItemSetArray);
-            continue;
-        }
-
-        if ($grouping->getParentGrouping() != 0) {
-            // $iterate through any groupings with current grouping as child
-            $parentArray = array_filter($allGroupings, function($parent) use($grouping) {
-                return $parent->id() == $grouping->getParentGrouping();
-            });
-            if (count($parentArray) > 0) {
-                $iterate($parentArray, $itemSet, $siteItemSetArray);
+    <?php
+    // Iterate through groupings to create nested list in metadata sidebar
+    $iterate = function ($groupings, $itemSet, $siteItemSetArray) use (&$iterate, &$allGroupings, &$printedGroupings, &$currentHierarchy, &$childCount, &$hierarchyItemSets, $hierarchyGrouping, $valueLang, $hierarchyHeadingLevel) {
+        foreach ($groupings as $key => $grouping) {
+            // Continue if grouping has already been printed
+            if (isset($printedGroupings) && in_array($grouping, $printedGroupings)) {
                 continue;
             }
-        }
 
-        if ($grouping->getItemSet()) {
-            try {
-                // Ignore item sets not assigned to site
-                if ($siteItemSetArray && !in_array($grouping->getItemSet()->id(), $siteItemSetArray)) {
-                    throw new \Exception;
+            if ($currentHierarchy != $grouping->getHierarchy()) {
+                if (!is_null($currentHierarchy)) {
+                    echo '</ul>';
                 }
-                // If no grouping label, show itemSet title as grouping heading
-                $groupingLabel = $grouping->getLabel() ?: $grouping->getItemSet()->displayTitle(null, $valueLang);
-                $itemSet = $this->api()->read('item_sets', $grouping->getItemSet()->id())->getContent();
-                $hierarchyItemSets[] = $itemSet;
-            } catch (\Exception $e) {
-                // ItemSet not found or private
-                $itemSet = '';
-                $groupingLabel = $grouping->getLabel() ? $grouping->getLabel() . $this->translate(' (Private)') : $this->translate('(Private)');
+                $currentHierarchy = $grouping->getHierarchy();
+                // Show label if hierarchy_show_label checked in config
+                if ($this->siteSetting('hierarchy_show_label') && $currentHierarchy->getLabel()) {
+                    echo "<$hierarchyHeadingLevel>" . $currentHierarchy->getLabel() . "</$hierarchyHeadingLevel>";
+                }
+                echo '<ul class="hierarchy-list">';
+
+                $allGroupings = $this->api()->search('hierarchy_grouping', ['hierarchy' => $currentHierarchy, 'sort_by' => 'position'])->getContent();
+                $iterate($allGroupings, $itemSet, $siteItemSetArray);
+                continue;
             }
-        } else {
-            // Print groupings without assigned itemSet
-            $itemSet = null;
-            $groupingLabel = $grouping->getLabel() ?: $this->translate('[Untitled]');
-            // Show (combined child) itemSet count if hierarchy_show_count checked in config
-            $itemSetCount = $this->hierarchyHelper()->itemSetCount($grouping, $allGroupings);
 
-            if ($this->siteSetting('hierarchy_show_count') && $itemSetCount != null) {
-                // Bold current page grouping
-                if ($grouping->id() == $hierarchyGrouping->id()) {
-                    echo '<li><b>' . $this->hyperlink($groupingLabel, $this->url('site/hierarchy', ['site-slug' => $this->currentSite()->slug(), 'grouping-id' => $grouping->id()])) . '</b>' . $itemSetCount;
-                } else {
-                    echo '<li>' . $this->hyperlink($groupingLabel, $this->url('site/hierarchy', ['site-slug' => $this->currentSite()->slug(), 'grouping-id' => $grouping->id()])) . $itemSetCount;
+            if ($grouping->getParentGrouping() != 0) {
+                // $iterate through any groupings with current grouping as child
+                $parentArray = array_filter($allGroupings, function ($parent) use ($grouping) {
+                    return $parent->id() == $grouping->getParentGrouping();
+                });
+                if (count($parentArray) > 0) {
+                    $iterate($parentArray, $itemSet, $siteItemSetArray);
+                    continue;
                 }
-            } else if (!empty($groupingLabel) && $itemSetCount != null) {
-                // Bold current page grouping
-                if ($grouping->id() == $hierarchyGrouping->id()) {
-                    echo '<li><b>' . $this->hyperlink($groupingLabel, $this->url('site/hierarchy', ['site-slug' => $this->currentSite()->slug(), 'grouping-id' => $grouping->id()])) . '</b>';
-                } else {
-                    echo '<li>' . $this->hyperlink($groupingLabel, $this->url('site/hierarchy', ['site-slug' => $this->currentSite()->slug(), 'grouping-id' => $grouping->id()]));
-                }
-            } else if (!empty($groupingLabel)) {
-                echo '<li>' . $groupingLabel;
             }
-        }
 
-        if (!is_null($itemSet)) {
-            $itemSetCount = $this->hierarchyHelper()->itemSetCount($grouping, $allGroupings);
-            // Show itemSet count if hierarchy_show_count checked in config
-            $itemSetShow = $this->siteSetting('hierarchy_show_count') ? $itemSetCount : '';
-            // Bold current page grouping
-            if (!empty($groupingLabel)) {
-                if ($grouping->id() == $hierarchyGrouping->id()) {
-                    echo '<li><b>' . $this->hyperlink($groupingLabel, $this->url('site/hierarchy', ['site-slug' => $this->currentSite()->slug(), 'grouping-id' => $grouping->id()])) . '</b>' . $itemSetShow;
-                } else if ($itemSetCount == null || (strpos($groupingLabel, '(Private)') !== false)) {
-                    // Don't link to hierarchies without items to display (private etc.)
+            if ($grouping->getItemSet()) {
+                try {
+                    // Ignore item sets not assigned to site
+                    if ($siteItemSetArray && !in_array($grouping->getItemSet()->id(), $siteItemSetArray)) {
+                        throw new \Exception;
+                    }
+                    // If no grouping label, show itemSet title as grouping heading
+                    $groupingLabel = $grouping->getLabel() ?: $grouping->getItemSet()->displayTitle(null, $valueLang);
+                    $itemSet = $this->api()->read('item_sets', $grouping->getItemSet()->id())->getContent();
+                    $hierarchyItemSets[] = $itemSet;
+                } catch (\Exception $e) {
+                    // ItemSet not found or private
+                    $itemSet = '';
+                    $groupingLabel = $grouping->getLabel() ? $grouping->getLabel() . $this->translate(' (Private)') : $this->translate('(Private)');
+                }
+            } else {
+                // Print groupings without assigned itemSet
+                $itemSet = null;
+                $groupingLabel = $grouping->getLabel() ?: $this->translate('[Untitled]');
+                // Show (combined child) itemSet count if hierarchy_show_count checked in config
+                $itemSetCount = $this->hierarchyHelper()->itemSetCount($grouping, $allGroupings);
+
+                if ($this->siteSetting('hierarchy_show_count') && $itemSetCount != null) {
+                    // Bold current page grouping
+                    if ($grouping->id() == $hierarchyGrouping->id()) {
+                        echo '<li><b>' . $this->hyperlink($groupingLabel, $this->url('site/hierarchy', ['site-slug' => $this->currentSite()->slug(), 'grouping-id' => $grouping->id()])) . '</b>' . $itemSetCount;
+                    } else {
+                        echo '<li>' . $this->hyperlink($groupingLabel, $this->url('site/hierarchy', ['site-slug' => $this->currentSite()->slug(), 'grouping-id' => $grouping->id()])) . $itemSetCount;
+                    }
+                } else if (!empty($groupingLabel) && $itemSetCount != null) {
+                    // Bold current page grouping
+                    if ($grouping->id() == $hierarchyGrouping->id()) {
+                        echo '<li><b>' . $this->hyperlink($groupingLabel, $this->url('site/hierarchy', ['site-slug' => $this->currentSite()->slug(), 'grouping-id' => $grouping->id()])) . '</b>';
+                    } else {
+                        echo '<li>' . $this->hyperlink($groupingLabel, $this->url('site/hierarchy', ['site-slug' => $this->currentSite()->slug(), 'grouping-id' => $grouping->id()]));
+                    }
+                } else if (!empty($groupingLabel)) {
                     echo '<li>' . $groupingLabel;
-                } else {
-                    echo '<li>' . $this->hyperlink($groupingLabel, $this->url('site/hierarchy', ['site-slug' => $this->currentSite()->slug(), 'grouping-id' => $grouping->id()])) . $itemSetShow;
                 }
             }
+
+            if (!is_null($itemSet)) {
+                $itemSetCount = $this->hierarchyHelper()->itemSetCount($grouping, $allGroupings);
+                // Show itemSet count if hierarchy_show_count checked in config
+                $itemSetShow = $this->siteSetting('hierarchy_show_count') ? $itemSetCount : '';
+                // Bold current page grouping
+                if (!empty($groupingLabel)) {
+                    if ($grouping->id() == $hierarchyGrouping->id()) {
+                        echo '<li><b>' . $this->hyperlink($groupingLabel, $this->url('site/hierarchy', ['site-slug' => $this->currentSite()->slug(), 'grouping-id' => $grouping->id()])) . '</b>' . $itemSetShow;
+                    } else if ($itemSetCount == null || (strpos($groupingLabel, '(Private)') !== false)) {
+                        // Don't link to hierarchies without items to display (private etc.)
+                        echo '<li>' . $groupingLabel;
+                    } else {
+                        echo '<li>' . $this->hyperlink($groupingLabel, $this->url('site/hierarchy', ['site-slug' => $this->currentSite()->slug(), 'grouping-id' => $grouping->id()])) . $itemSetShow;
+                    }
+                }
+            }
+
+            // Return any groupings with current grouping as parent
+            $childArray = array_filter($allGroupings, function ($child) use ($grouping) {
+                return $child->getParentGrouping() == $grouping->id();
+            });
+
+            // Remove already printed groupings from $allGroupings array
+            $allGroupings = array_filter($allGroupings, function ($child) use ($grouping) {
+                return $child->id() != $grouping->id();
+            });
+
+            $printedGroupings[] = $grouping;
+
+            if (count($childArray) > 0) {
+                // Handle multidimensional hierarchies by saving/retrieving previous state
+                $prevChildArray = $childArray ?: [];
+                $childCount = count($childArray);
+                echo '<ul>';
+                $iterate($childArray, $itemSet, $siteItemSetArray);
+                echo '</ul></li>';
+                $childArray = $prevChildArray;
+                continue;
+            } elseif ($childCount >= 1) {
+                echo '</li>';
+                // Keep other variables the same if iterating 'sibling'
+                $childCount--;
+                continue;
+            } else {
+                echo '</li>';
+            }
+        }
+        return array_unique($hierarchyItemSets, SORT_REGULAR);
+    };
+
+    $groupings = $this->api()->search('hierarchy_grouping', ['id' => $hierarchyGrouping->id(), 'sort_by' => 'position'])->getContent();
+    if ($groupings) {
+        $siteItemSets = $this->currentSite()->siteItemSets();
+        $siteItemSetArray = array();
+        foreach ($siteItemSets as $siteItemSet) {
+            $siteItemSetArray[] = $siteItemSet->itemSet()->id();
         }
 
-        // Return any groupings with current grouping as parent
-        $childArray = array_filter($allGroupings, function($child) use($grouping) {
-            return $child->getParentGrouping() == $grouping->id();
-        });
-
-        // Remove already printed groupings from $allGroupings array
-        $allGroupings = array_filter($allGroupings, function($child) use($grouping) {
-            return $child->id() != $grouping->id();
-        });
-        
-        $printedGroupings[] = $grouping;
-
-        if (count($childArray) > 0) {
-            // Handle multidimensional hierarchies by saving/retrieving previous state
-            $prevChildArray = $childArray ?: [];
-            $childCount = count($childArray);
-            echo '<ul>';
-            $iterate($childArray, $itemSet, $siteItemSetArray);
-            echo '</ul></li>';
-            $childArray = $prevChildArray;
-            continue;
-        } elseif ($childCount >= 1) {
-            echo '</li>';
-            // Keep other variables the same if iterating 'sibling'
-            $childCount--;
-            continue;
-        } else {
-            echo '</li>';
-        }
+        echo '<div class="hierarchy-metadata"><div class="hierarchy-filters">';
+        $hierarchyItemSets = $iterate($groupings, $itemSet, $siteItemSetArray);
+        echo '</div>';
+        echo '<div class="hierarchy-item-sets">';
+        echo '</div></div>';
     }
-    return array_unique($hierarchyItemSets, SORT_REGULAR);
-};
-
-$groupings = $this->api()->search('hierarchy_grouping', ['id' => $hierarchyGrouping->id(), 'sort_by' => 'position'])->getContent();
-if ($groupings) {
-    $siteItemSets = $this->currentSite()->siteItemSets();
-    $siteItemSetArray = array();
-    foreach ($siteItemSets as $siteItemSet) {
-        $siteItemSetArray[] = $siteItemSet->itemSet()->id();
-    }
-
-    echo '<div class="hierarchy-metadata"><div class="hierarchy-filters">';
-    $hierarchyItemSets = $iterate($groupings, $itemSet, $siteItemSetArray);
-    echo '</div>';
-    echo '<div class="hierarchy-item-sets">';
-    echo '</div></div>';
-}
-?>
+    ?>
 
     <div class="hierarchy-items">
         <!-- <?php echo '<h3>' . $escape($translate('Items')) . '</h3>'; ?> -->
 
-        <?php 
-            // Parametri UI
-            $params     = $this->params()->fromQuery(); 
-            $page       = isset($params['page']) ? (int)$params['page'] : 1;
-            $perPage    = isset($params['per_page']) ? (int)$params['per_page'] : 25;
-            $sortDefault= ($currentHierarchy->getLabel() == 'Alphabetic Classification') ? 'author' : 'number';
-            $sort       = $params['sort'] ?? $sortDefault;
-            $direction  = $params['direction'] ?? 'asc';
+        <?php
+        // Parametri UI
+        $params     = $this->params()->fromQuery();
+        $page       = isset($params['page']) ? (int)$params['page'] : 1;
+        $perPage    = isset($params['per_page']) ? (int)$params['per_page'] : 25;
+        $sortDefault = ($currentHierarchy->getLabel() == 'Alphabetic Classification') ? 'author' : 'number';
+        $sort       = $params['sort'] ?? $sortDefault;
+        $direction  = $params['direction'] ?? 'asc';
 
-            // ====== RACCOLTA GLOBALE ITEMS PER IL GROUPING CORRENTE ======
-            // 1) prendi tutti i grouping della gerarchia corrente
-            $allGroupingsForCurrent = $this->api()->search('hierarchy_grouping', [
-                'hierarchy' => $hierarchyGrouping->getHierarchy(),
-                'sort_by'   => 'position'
-            ])->getContent();
+        // ====== RACCOLTA GLOBALE ITEMS PER IL GROUPING CORRENTE ======
+        $allGroupingsForCurrent = $this->api()->search('hierarchy_grouping', [
+            'hierarchy' => $hierarchyGrouping->getHierarchy(),
+            'sort_by'   => 'position'
+        ])->getContent();
 
-            // indicizza per id e per parent
-            $byId = [];
-            $byParent = [];
-            foreach ($allGroupingsForCurrent as $g) {
-                $byId[$g->id()] = $g;
-                $byParent[$g->getParentGrouping()][] = $g;
-            }
+        $byId = [];
+        $byParent = [];
+        foreach ($allGroupingsForCurrent as $g) {
+            $byId[$g->id()] = $g;
+            $byParent[$g->getParentGrouping()][] = $g;
+        }
 
-            // 2) visita il grouping selezionato e tutti i suoi discendenti
-            $targetId = $hierarchyGrouping->id();
-            $queue = [$targetId];
-            $visited = [];
-            $itemSetIds = [];
+        $targetId = $hierarchyGrouping->id();
+        $queue = [$targetId];
+        $visited = [];
+        $itemSetIds = [];
 
-            while ($queue) {
-                $gid = array_shift($queue);
-                if (isset($visited[$gid])) continue;
-                $visited[$gid] = true;
+        while ($queue) {
+            $gid = array_shift($queue);
+            if (isset($visited[$gid])) continue;
+            $visited[$gid] = true;
 
-                if (isset($byId[$gid])) {
-                    $gg = $byId[$gid];
-                    if ($gg->getItemSet()) {
-                        $setId = $gg->getItemSet()->id();
-                        // escludi set non assegnati al sito
-                        if (!$siteItemSetArray || in_array($setId, $siteItemSetArray)) {
-                            $itemSetIds[] = $setId;
-                        }
-                    }
-                }
-                if (isset($byParent[$gid])) {
-                    foreach ($byParent[$gid] as $childG) {
-                        $queue[] = $childG->id();
+            if (isset($byId[$gid])) {
+                $gg = $byId[$gid];
+                if ($gg->getItemSet()) {
+                    $setId = $gg->getItemSet()->id();
+                    if (!$siteItemSetArray || in_array($setId, $siteItemSetArray)) {
+                        $itemSetIds[] = $setId;
                     }
                 }
             }
-            $itemSetIds = array_values(array_unique($itemSetIds));
+            if (isset($byParent[$gid])) {
+                foreach ($byParent[$gid] as $childG) {
+                    $queue[] = $childG->id();
+                }
+            }
+        }
+        $itemSetIds = array_values(array_unique($itemSetIds));
 
-            // 3) recupera TUTTI gli items (senza limite) filtrati per item set del grouping (e fulltext)
-            $searchArgs = [
-                'site_id'      => $this->currentSite()->id(),
-                'item_set_id'  => $itemSetIds,
-                'per_page'     => 0,
+        // 🔹 Costruzione filtri property (autore e anno)
+        $propertyFilters = [];
+        if (!empty($params['filter_author'])) {
+            $propertyFilters[] = [
+                'property' => 'dcterms:creator',
+                'type' => 'in',
+                'text' => $params['filter_author'],
             ];
-            if (!empty($params['fulltext_search'])) {
-                $searchArgs['fulltext_search'] = $params['fulltext_search'];
-            }
-            $allResponse = $this->api()->search('items', $searchArgs);
-            $allItems = $allResponse->getContent();
+        }
+        if (!empty($params['filter_date'])) {
+            $propertyFilters[] = [
+                'property' => 'dcterms:date',
+                'type' => 'in',
+                'text' => $params['filter_date'],
+            ];
+        }
 
-            // 4) ORDINAMENTO GLOBALE (case-insensitive dove ha senso)
-            if ($sort === 'number') {
-                usort($allItems, function ($a, $b) use ($direction) {
-                    $valA = $a->value('bibo:number');
-                    $valB = $b->value('bibo:number');
+        // 3) recupera TUTTI gli items (senza limite)
+        $searchArgs = [
+            'site_id'      => $this->currentSite()->id(),
+            'item_set_id'  => $itemSetIds,
+            'per_page'     => 0,
+        ];
+        if (!empty($params['fulltext_search'])) {
+            $searchArgs['fulltext_search'] = $params['fulltext_search'];
+        }
+        if ($propertyFilters) {
+            $searchArgs['property'] = $propertyFilters;
+        }
 
-                    // metti i null in fondo
-                    if ($valA === null && $valB === null) return 0;
-                    if ($valA === null) return 1;
-                    if ($valB === null) return -1;
+        $allResponse = $this->api()->search('items', $searchArgs);
+        $allItems = $allResponse->getContent();
 
-                    $valA = trim((string) $valA);
-                    $valB = trim((string) $valB);
+        // 4) ORDINAMENTO GLOBALE
+        if ($sort === 'number') {
+            usort($allItems, function ($a, $b) use ($direction) {
+                $valA = $a->value('bibo:number');
+                $valB = $b->value('bibo:number');
+                if ($valA === null && $valB === null) return 0;
+                if ($valA === null) return 1;
+                if ($valB === null) return -1;
+                $valA = trim((string) $valA);
+                $valB = trim((string) $valB);
+                if (is_numeric($valA) && is_numeric($valB)) {
+                    $cmp = (int)$valA <=> (int)$valB;
+                } else {
+                    $cmp = strnatcasecmp($valA, $valB);
+                }
+                return $direction === 'desc' ? -$cmp : $cmp;
+            });
+        } else {
+            usort($allItems, function ($a, $b) use ($direction, $valueLang, $translate) {
+                $authorA = $a->value('dcterms:creator', ['lang' => $valueLang]);
+                $authorB = $b->value('dcterms:creator', ['lang' => $valueLang]);
+                $authorA = $authorA ?: ($a->value('dcterms:alternative', ['lang' => $valueLang]) ?? $translate('[Senza autore]'));
+                $authorB = $authorB ?: ($b->value('dcterms:alternative', ['lang' => $valueLang]) ?? $translate('[Senza autore]'));
+                $cmp = strnatcasecmp($authorA, $authorB);
+                return $direction === 'desc' ? -$cmp : $cmp;
+            });
+        }
 
-                    if (is_numeric($valA) && is_numeric($valB)) {
-                        $cmp = (int)$valA <=> (int)$valB;
-                    } else {
-                        // confronto naturale case-insensitive
-                        $cmp = strnatcasecmp($valA, $valB);
-                    }
-                    return $direction === 'desc' ? -$cmp : $cmp;
-                });
-            } else { // 'author' (o fallback)
-                usort($allItems, function ($a, $b) use ($direction, $valueLang, $translate) {
-                    $authorA = $a->value('dcterms:creator', ['lang' => $valueLang]);
-                    $authorB = $b->value('dcterms:creator', ['lang' => $valueLang]);
-
-                    $authorA = $authorA ?: ($a->value('dcterms:alternative', ['lang' => $valueLang]) ?? $translate('[Senza autore]'));
-                    $authorB = $authorB ?: ($b->value('dcterms:alternative', ['lang' => $valueLang]) ?? $translate('[Senza autore]'));
-
-                    $cmp = strnatcasecmp($authorA, $authorB); // case-insensitive
-                    return $direction === 'desc' ? -$cmp : $cmp;
-                });
-            }
-
-            // 5) PAGINAZIONE MANUALE DOPO ORDINAMENTO
-            $total  = count($allItems);
-            $offset = max(0, ($page - 1) * $perPage);
-            $items  = array_slice($allItems, $offset, $perPage);
+        $total  = count($allItems);
+        $offset = max(0, ($page - 1) * $perPage);
+        $items  = array_slice($allItems, $offset, $perPage);
         ?>
 
         <form method="get" class="sort-form" style="margin: 1rem 0;">
             <div style="display: flex; gap: 1rem; align-items: flex-end; flex-wrap: wrap;">
-                
-                <div style="display: flex; flex-direction: column;">
+
+                <div style="display:flex; flex-direction:column;">
                     <label for="fulltext_search">Ricerca testuale</label>
-                    <input 
-                        placeholder="Cerca" 
-                        type="text" 
-                        id="fulltext_search" 
-                        name="fulltext_search" 
+                    <input type="text" id="fulltext_search" name="fulltext_search"
                         value="<?php echo $escape($params['fulltext_search'] ?? '') ?>"
-                        style="padding: 0.4rem; min-width: 200px;"
-                    >
+                        placeholder="Cerca in tutti i campi"
+                        style="padding: 0.4rem; min-width:200px;">
                 </div>
+
+                <div style="display:flex; flex-direction:column;">
+                    <label for="filter_author">Autore</label>
+                    <input type="text" id="filter_author" name="filter_author"
+                        value="<?php echo $escape($params['filter_author'] ?? '') ?>"
+                        placeholder="Cerca per autore"
+                        style="padding: 0.4rem; min-width:200px;">
+                </div>
+
+                <div style="display:flex; flex-direction:column;">
+                    <label for="filter_date">Anno</label>
+                    <input type="text" id="filter_date" name="filter_date"
+                        value="<?php echo $escape($params['filter_date'] ?? '') ?>"
+                        placeholder="Cerca per anno"
+                        style="padding: 0.4rem; min-width:120px;">
+                </div>
+
+            </div>
+            <div style="display:flex; gap:1rem; align-items:flex-end; flex-wrap:wrap;">
 
                 <div style="display: flex; flex-direction: column;">
                     <label for="sort">Ordinamento</label>
                     <select name="sort" id="sort" style="padding: 0.4rem;">
-                        <option value="number" <?php echo ($sort === 'number') ? 'selected' : ''; ?>>
-                            Topografico
-                        </option>
-                        <option value="author" <?php echo ($sort === 'author') ? 'selected' : ''; ?>>
-                            Per Autore
-                        </option>
+                        <option value="number" <?php echo ($sort === 'number') ? 'selected' : ''; ?>>Topografico</option>
+                        <option value="author" <?php echo ($sort === 'author') ? 'selected' : ''; ?>>Per Autore</option>
                     </select>
                 </div>
 
                 <div style="display: flex; flex-direction: column;">
                     <label for="direction">Direzione</label>
                     <select name="direction" id="direction" style="padding: 0.4rem;">
-                        <option value="asc" <?php echo ($direction === 'asc') ? 'selected' : ''; ?>>
-                            Crescente
-                        </option>
-                        <option value="desc" <?php echo ($direction === 'desc') ? 'selected' : ''; ?>>
-                            Decrescente
-                        </option>
+                        <option value="asc" <?php echo ($direction === 'asc') ? 'selected' : ''; ?>>Crescente</option>
+                        <option value="desc" <?php echo ($direction === 'desc') ? 'selected' : ''; ?>>Decrescente</option>
                     </select>
                 </div>
 
@@ -321,13 +337,12 @@ if ($groupings) {
                     </select>
                 </div>
 
-                <div style="display: flex; flex-direction: column;">
+                <div style="display:flex; flex-direction:column;">
                     <label>&nbsp;</label>
-                    <div style="display: flex; gap: 0.5rem;">
-                        <button type="submit" style="padding: 0.5rem 1rem;">Applica</button>
-                        <button type="button" 
-                                onclick="window.location.href='<?php echo $this->url(null, [], ['query' => []], true); ?>'"
-                                style="padding: 0.5rem 1rem; background:#eee; border:1px solid #ccc; border-radius:4px;">
+                    <div style="display:flex; gap:0.5rem;">
+                        <button type="submit" style="padding:0.5rem 1rem;">Applica</button>
+                        <button type="button" onclick="window.location.href='<?php echo $this->url(null, [], ['query' => []], true); ?>'"
+                            style="padding:0.5rem 1rem; background:#eee; border:1px solid #ccc; border-radius:4px;">
                             Ripristina
                         </button>
                     </div>
@@ -335,9 +350,8 @@ if ($groupings) {
 
             </div>
 
-            <?php 
-            // mantieni altri parametri della query
-            $exclude = ['sort', 'direction', 'fulltext_search', 'per_page', 'page'];
+            <?php
+            $exclude = ['sort', 'direction', 'fulltext_search', 'per_page', 'page', 'filter_author', 'filter_date'];
             foreach ($params as $key => $val) {
                 if (!in_array($key, $exclude, true)) {
                     echo '<input type="hidden" name="' . $escape($key) . '" value="' . $escape($val) . '">';
@@ -346,55 +360,43 @@ if ($groupings) {
             ?>
         </form>
 
+        <h3><?= $escape($this->translate('Totale risultati:')) . ' ' . (int)$total; ?></h3>
+
         <div class="browse-controls">
             <?php echo $this->pagination(null, $total, $page, $perPage); ?>
         </div>
 
         <?php $this->trigger('view.browse.before'); ?>
         <ul class="resource-list">
-        <?php
-        $headingTerm = $this->siteSetting('browse_heading_property_term');
-        $bodyTerm = $this->siteSetting('browse_body_property_term');
+            <?php
+            $headingTerm = $this->siteSetting('browse_heading_property_term');
+            $bodyTerm = $this->siteSetting('browse_body_property_term');
 
-        foreach ($items as $item): 
-            $heading = $headingTerm 
-                ? $item->value($headingTerm, ['default' => $translate('[Untitled]'), 'lang' => $valueLang]) 
-                : $item->displayTitle(null, $valueLang);
-        
-            $body = $bodyTerm 
-                ? $item->value($bodyTerm, ['lang' => $valueLang]) 
-                : $item->displayDescription(null, $valueLang);
-        
-            // autore (singolo)
-            $author = $item->value('dcterms:creator', ['lang' => $valueLang]);
-        
-            // descrizioni (tutti i valori multipli)
-            $descriptions = $item->value('dcterms:description', ['all' => true, 'lang' => $valueLang]);
+            foreach ($items as $item):
+                $heading = $headingTerm
+                    ? $item->value($headingTerm, ['default' => $translate('[Untitled]'), 'lang' => $valueLang])
+                    : $item->displayTitle(null, $valueLang);
 
-            // esemplare (tutti i valori multipli)
-            $esemplare = $item->value('dcterms:abstract', ['all' => true, 'lang' => $valueLang]);
-        ?>
-            <li class="item resource">
-                <?php
-                $linkContent = sprintf(
-                    '%s%s%s%s<span class="resource-name">%s</span>',
-                    $thumbnail($item, 'square'),
-                    $author ? '<div class="resource-author">' . $escape($author) . '</div>' : '',
-                    !empty($descriptions) 
-                        ? '<div class="resource-descriptions">' . implode(' | ', array_map($escape, $descriptions)) . '</div>'
-                        : '',
-                    $escape($heading),
-                    !empty($esemplare) 
-                        ? '<div class="resource-descriptions">' . implode(' | ', array_map($escape, $esemplare)) . '</div>'
-                        : ''
-                );
-        
-                echo $item->linkRaw($linkContent, null, ['class' => 'resource-link']);
-                ?>
-            </li>
-        <?php endforeach; ?>                       
-
+                $author = $item->value('dcterms:creator', ['lang' => $valueLang]);
+                $descriptions = $item->value('dcterms:description', ['all' => true, 'lang' => $valueLang]);
+                $esemplare = $item->value('dcterms:abstract', ['all' => true, 'lang' => $valueLang]);
+            ?>
+                <li class="item resource">
+                    <?php
+                    $linkContent = sprintf(
+                        '%s%s%s<span class="resource-name">%s</span>%s',
+                        $thumbnail($item, 'square'),
+                        $author ? '<div class="resource-author">' . $escape($author) . '</div>' : '',
+                        !empty($descriptions) ? '<div class="resource-descriptions">' . implode(' | ', array_map($escape, $descriptions)) . '</div>' : '',
+                        $escape($heading),
+                        !empty($esemplare) ? '<div class="resource-descriptions">' . implode(' | ', array_map($escape, $esemplare)) . '</div>' : ''
+                    );
+                    echo $item->linkRaw($linkContent, null, ['class' => 'resource-link']);
+                    ?>
+                </li>
+            <?php endforeach; ?>
         </ul>
+
         <div class="browse-controls">
             <?php echo $this->pagination(null, $total, $page, $perPage); ?>
         </div>
@@ -403,73 +405,80 @@ if ($groupings) {
 </div>
 
 <style>
-  .hierarchy-list ul {
-    display: none; /* chiude tutti i sotto-menu */
-    margin-left: 20px;
-  }
-  .hierarchy-list li.open > ul {
-    display: block; /* mostra solo quelli aperti */
-  }
-  .toggle {
-    cursor: pointer;
-    font-weight: bold;
-    margin-right: 5px;
-  }
-  .hierarchy-list a.active {
-    color: #d33; /* evidenzia il link attivo */
-    font-weight: bold;
-    text-decoration: underline;
-  }
+    .hierarchy-list ul {
+        display: none;
+        /* chiude tutti i sotto-menu */
+        margin-left: 20px;
+    }
 
-  .resource-author {
-    font-size: 0.9em;
-    font-style: italic;
-    color: #555;
-    margin-bottom: 2px;
-  }
-  .resource-descriptions {
-    font-size: 0.85em;
-    color: #666;
-    margin-bottom: 3px;
-  }
+    .hierarchy-list li.open>ul {
+        display: block;
+        /* mostra solo quelli aperti */
+    }
+
+    .toggle {
+        cursor: pointer;
+        font-weight: bold;
+        margin-right: 5px;
+    }
+
+    .hierarchy-list a.active {
+        color: #d33;
+        /* evidenzia il link attivo */
+        font-weight: bold;
+        text-decoration: underline;
+    }
+
+    .resource-author {
+        font-size: 0.9em;
+        font-style: italic;
+        color: #555;
+        margin-bottom: 2px;
+    }
+
+    .resource-descriptions {
+        font-size: 0.85em;
+        color: #666;
+        margin-bottom: 3px;
+    }
 </style>
 
 <script>
-document.addEventListener("DOMContentLoaded", function () {
-  // aggiungi toggle ai nodi con figli
-  document.querySelectorAll(".hierarchy-list li").forEach(function (li) {
-    if (li.querySelector("ul")) {
-      let toggle = document.createElement("span");
-      toggle.textContent = "+";
-      toggle.classList.add("toggle");
-      li.insertBefore(toggle, li.firstChild);
+    document.addEventListener("DOMContentLoaded", function() {
+        // aggiungi toggle ai nodi con figli
+        document.querySelectorAll(".hierarchy-list li").forEach(function(li) {
+            if (li.querySelector("ul")) {
+                let toggle = document.createElement("span");
+                toggle.textContent = "+";
+                toggle.classList.add("toggle");
+                li.insertBefore(toggle, li.firstChild);
 
-      toggle.addEventListener("click", function () {
-        li.classList.toggle("open");
-        toggle.textContent = li.classList.contains("open") ? "–" : "+";
-      });
-    }
-  });
+                toggle.addEventListener("click", function() {
+                    li.classList.toggle("open");
+                    toggle.textContent = li.classList.contains("open") ? "–" : "+";
+                });
+            }
+        });
 
-  // trova link attivo
-  let currentPath = window.location.pathname;
-  let activeLink = null;
-  document.querySelectorAll(".hierarchy-list a").forEach(function (a) {
-    if (a.getAttribute("href") === currentPath) {
-      a.classList.add("active");
-      activeLink = a;
-    }
-  });
+        // trova link attivo
+        let currentPath = window.location.pathname;
+        let activeLink = null;
+        document.querySelectorAll(".hierarchy-list a").forEach(function(a) {
+            if (a.getAttribute("href") === currentPath) {
+                a.classList.add("active");
+                activeLink = a;
+            }
+        });
 
-  // se c’è un link attivo, espandi i genitori
-  if (activeLink) {
-    let li = activeLink.closest("li");
-    while (li) {
-      li.classList.add("open");
-      let toggle = li.querySelector(".toggle");
-      if (toggle) toggle.textContent = "–";
-      li = li.parentElement.closest("li");
-    }
-  }
-});
+        // se c’è un link attivo, espandi i genitori
+        if (activeLink) {
+            let li = activeLink.closest("li");
+            while (li) {
+                li.classList.add("open");
+                let toggle = li.querySelector(".toggle");
+                if (toggle) toggle.textContent = "–";
+                li = li.parentElement.closest("li");
+            }
+        }
+    });
 </script>
