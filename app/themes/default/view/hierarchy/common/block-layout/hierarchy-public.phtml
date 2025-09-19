@@ -279,31 +279,73 @@ $allGroupings = $this->api()->search('hierarchy_grouping', [
         $descriptions = $item->value('dcterms:description', ['all' => true, 'lang' => $valueLang]);
         $esemplare = $item->value('dcterms:abstract', ['all' => true, 'lang' => $valueLang]);
 
-        $firstClass = '';
-        $itemSets = $item->itemSets();
-        foreach ($itemSets as $set) {
-          // Cerca tutti i grouping associati a questo item_set
-          $groupings = $this->api()->search('hierarchy_grouping', [
-            'item_set_id' => $set->id(),
-          ])->getContent();
+        /* RECUPERO LA PRIMA CLASSE PER IL TITOLO */
+        $connection = $this->getHelperPluginManager()
+          ->getServiceLocator()
+          ->get('Omeka\Connection');
 
-          foreach ($groupings as $g) {
-            $hierarchy = $g->getHierarchy();
-            if ($hierarchy && $hierarchy->getLabel() === 'Dewey Classification') {
-              // Risali fino al top-level
-              while ($g->getParentGrouping() != 0) {
-                $g = $this->api()->read('hierarchy_grouping', $g->getParentGrouping())->getContent();
+        static $rootCache = [];
+        $firstClass = '';
+        static $deweyHierarchyId = null;
+        if ($deweyHierarchyId === null) {
+          $deweyHierarchyId = $connection->fetchOne(
+            'SELECT id FROM hierarchy WHERE label = :label LIMIT 1',
+            ['label' => 'Dewey Classification']
+          );
+        }
+
+        if ($deweyHierarchyId) {
+          foreach ($item->itemSets() as $setRef) {
+            $setId = $setRef->id();
+
+            if (isset($rootCache[$setId])) {
+              $firstClass = $rootCache[$setId];
+              if ($firstClass) break;
+              continue;
+            }
+
+            $groupingId = $connection->fetchOne(
+              'SELECT id FROM hierarchy_grouping WHERE item_set_id = :item_set_id AND hierarchy_id = :hierarchy_id LIMIT 1',
+              ['item_set_id' => $setId, 'hierarchy_id' => $deweyHierarchyId]
+            );
+
+            if (!$groupingId) {
+              $rootCache[$setId] = null;
+              continue;
+            }
+
+            $rootLabel = null;
+            while ($groupingId) {
+              $row = $connection->fetchAssociative(
+                'SELECT id, label, parent_grouping FROM hierarchy_grouping WHERE id = :id',
+                ['id' => $groupingId]
+              );
+
+              if (!$row) {
+                break;
               }
-              $deweyTopClass = $g->getLabel() ?: '[Senza titolo]';
-              $firstClass = $deweyTopClass;
-              break 2;
+
+              if ((int)$row['parent_grouping'] === 0) {
+                $rootLabel = $row['label'] ?: '[Senza titolo]';
+                $this->logger()->info("Item {$item->id()} → Root trovato: {$rootLabel}");
+                break;
+              }
+
+              $groupingId = (int)$row['parent_grouping'];
+            }
+
+            $rootCache[$setId] = $rootLabel;
+            if ($rootLabel) {
+              $firstClass = $rootLabel;
+              break;
             }
           }
         }
 
-        if (!empty($firstClass)) {
+        if ($firstClass !== '') {
           array_unshift($descriptions, $firstClass);
         }
+        /* FINE RECUPERO PRIMA CLASSE */
 
         $linkContent = sprintf(
           '%s%s%s<span class="resource-name">%s</span>%s',

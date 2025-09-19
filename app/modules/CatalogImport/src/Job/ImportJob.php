@@ -65,6 +65,11 @@ class ImportJob extends AbstractJob
                         continue;
                     }
 
+                    // 🔹 Ripulisci ogni cella da spazi e caratteri invisibili
+                    $data = array_map(function ($value) {
+                        return is_string($value) ? trim($value) : $value;
+                    }, $data);
+
                     $row = [
                         'ordine' => $data[0],
                         'id' => !empty($data[1]) ? $data[1] : 'N/A',
@@ -74,20 +79,20 @@ class ImportJob extends AbstractJob
                             $data[9],
                             $data[10]
                         ],
-                        'author' => $data[11],
-                        'alternative' => empty($data[11]) ? $data[12] : '', // TODO: da sistemare con nuova colonna
-                        'title' => $data[12],
-                        'esemplare' => $data[13],
-                        'old_collocation' => $data[14],
-                        'dewey_index' => $data[15],
-                        'dewey_name' => $data[16],
-                        'date' => $data[17],
-                        'inventory' => $data[18]
+                        'author' => $data[12],
+                        'alternative' => !empty($data[11]) ? $data[11] : '',
+                        'title' => $data[13],
+                        'esemplare' => $data[14],
+                        'old_collocation' => $data[15],
+                        'dewey_index' => $data[16],
+                        'dewey_name' => $data[17],
+                        'date' => $data[18],
+                        'inventory' => $data[19]
                     ];
 
-                    $letter = !empty($data[11])
-                        ? mb_substr($data[11], 0, 1, 'UTF-8')
-                        : (!empty($data[12]) ? mb_substr($data[12], 0, 1, 'UTF-8') : 'A');
+                    $letter = !empty($data[12])
+                        ? mb_substr($data[12], 0, 1, 'UTF-8')
+                        : (!empty($data[11]) ? mb_substr($data[11], 0, 1, 'UTF-8') : 'A');
 
                     if ($letter) {
                         $letter = transliterator_transliterate('Any-Latin; Latin-ASCII; Upper()', $letter);
