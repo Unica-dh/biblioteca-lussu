@@ -380,6 +380,36 @@ if ($hierarchyGrouping->getLabel()) {
                 $author = $item->value('dcterms:creator', ['lang' => $valueLang]);
                 $descriptions = $item->value('dcterms:description', ['all' => true, 'lang' => $valueLang]);
                 $esemplare = $item->value('dcterms:abstract', ['all' => true, 'lang' => $valueLang]);
+
+                $firstClass = '';
+                if ($currentHierarchy->getLabel() == 'Alphabetic Classification') {
+                    // Tutti gli item set dell'item corrente
+                    $itemSets = $item->itemSets();
+                    foreach ($itemSets as $set) {
+                        // Cerca tutti i grouping associati a questo item_set
+                        $groupings = $this->api()->search('hierarchy_grouping', [
+                            'item_set_id' => $set->id(),
+                        ])->getContent();
+
+                        foreach ($groupings as $g) {
+                            $hierarchy = $g->getHierarchy();
+                            if ($hierarchy && $hierarchy->getLabel() === 'Dewey Classification') {
+                                // Risali fino al top-level
+                                while ($g->getParentGrouping() != 0) {
+                                    $g = $this->api()->read('hierarchy_grouping', $g->getParentGrouping())->getContent();
+                                }
+                                $deweyTopClass = $g->getLabel() ?: '[Senza titolo]';
+                                $firstClass = $deweyTopClass;
+                                break 2;
+                            }
+                        }
+                    }
+                }
+
+                if (!empty($firstClass)) {
+                    array_unshift($descriptions, $firstClass);
+                }
+
             ?>
                 <li class="item resource">
                     <?php
@@ -395,6 +425,7 @@ if ($hierarchyGrouping->getLabel()) {
                     ?>
                 </li>
             <?php endforeach; ?>
+
         </ul>
 
         <div class="browse-controls">

@@ -279,6 +279,32 @@ $allGroupings = $this->api()->search('hierarchy_grouping', [
         $descriptions = $item->value('dcterms:description', ['all' => true, 'lang' => $valueLang]);
         $esemplare = $item->value('dcterms:abstract', ['all' => true, 'lang' => $valueLang]);
 
+        $firstClass = '';
+        $itemSets = $item->itemSets();
+        foreach ($itemSets as $set) {
+          // Cerca tutti i grouping associati a questo item_set
+          $groupings = $this->api()->search('hierarchy_grouping', [
+            'item_set_id' => $set->id(),
+          ])->getContent();
+
+          foreach ($groupings as $g) {
+            $hierarchy = $g->getHierarchy();
+            if ($hierarchy && $hierarchy->getLabel() === 'Dewey Classification') {
+              // Risali fino al top-level
+              while ($g->getParentGrouping() != 0) {
+                $g = $this->api()->read('hierarchy_grouping', $g->getParentGrouping())->getContent();
+              }
+              $deweyTopClass = $g->getLabel() ?: '[Senza titolo]';
+              $firstClass = $deweyTopClass;
+              break 2;
+            }
+          }
+        }
+
+        if (!empty($firstClass)) {
+          array_unshift($descriptions, $firstClass);
+        }
+
         $linkContent = sprintf(
           '%s%s%s<span class="resource-name">%s</span>%s',
           $thumbnail($item, 'square'),
