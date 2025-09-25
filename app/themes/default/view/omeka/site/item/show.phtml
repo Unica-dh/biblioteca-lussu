@@ -19,12 +19,12 @@ if ($template && $template->label() === 'Record'):
 
   $orderedMetadata = array_merge(
     ['dcterms:description' => $collocazione],
-    ['dcterms:source' => $nInv],
     ['dcterms:creator' => $authorList],
     ['dcterms:date' => $date],
     ['dcterms:bibliographicCitation' => $title],
     ['dcterms:abstract' => $esemplare],
     ['bibo:shortDescription' => $prec_coll],
+    ['dcterms:source' => $nInv],
     ['bibo:identifier' => $id],
     $metadata
   );

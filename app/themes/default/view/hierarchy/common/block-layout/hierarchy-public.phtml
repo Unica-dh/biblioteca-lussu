@@ -224,7 +224,7 @@ $allGroupings = $this->api()->search('hierarchy_grouping', [
         </div>
 
         <div style="display:flex; flex-direction:column;">
-          <label for="per_page"><?= $escape($this->translate('Per pagina')); ?></label>
+          <label for="per_page"><?= $escape($this->translate('Risultati per pagina')); ?></label>
           <select name="per_page" id="per_page" style="padding:0.4rem;">
             <?php foreach ($allowedPerPage as $pp): ?>
               <option value="<?= $pp; ?>" <?= ($perPage === $pp) ? 'selected' : ''; ?>><?= $pp; ?></option>

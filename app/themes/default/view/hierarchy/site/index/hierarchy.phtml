@@ -329,7 +329,7 @@ if ($hierarchyGrouping->getLabel()) {
                 </div>
 
                 <div style="display: flex; flex-direction: column;">
-                    <label for="per_page">Per pagina</label>
+                    <label for="per_page">Risultati per pagina</label>
                     <select name="per_page" id="per_page" style="padding:0.4rem;">
                         <?php foreach ([12, 25, 50, 100] as $pp): ?>
                             <option value="<?php echo $pp; ?>" <?php echo ($perPage == $pp) ? 'selected' : ''; ?>><?php echo $pp; ?></option>
