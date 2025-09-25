@@ -251,18 +251,22 @@ if ($hierarchyGrouping->getLabel()) {
 
         // 4) ORDINAMENTO GLOBALE
         if ($sort === 'number') {
-            usort($allItems, function ($a, $b) use ($direction) {
-                $valA = $a->value('bibo:number');
-                $valB = $b->value('bibo:number');
-                if ($valA === null && $valB === null) return 0;
-                if ($valA === null) return 1;
-                if ($valB === null) return -1;
-                $valA = trim((string) $valA);
-                $valB = trim((string) $valB);
-                if (is_numeric($valA) && is_numeric($valB)) {
-                    $cmp = (int)$valA <=> (int)$valB;
-                } else {
-                    $cmp = strnatcasecmp($valA, $valB);
+            usort($allItems, function ($a, $b) use ($direction, $valueLang) {
+                // Primo ordinamento per bibo:section
+                $sectionA = $a->value('bibo:section', ['lang' => $valueLang]) ?: '';
+                $sectionB = $b->value('bibo:section', ['lang' => $valueLang]) ?: '';
+                $cmp = strnatcasecmp($sectionA, $sectionB);
+                if ($cmp === 0) {
+                    // Se bibo:section è uguale, ordina per bibo:number
+                    $valA = $a->value('bibo:number');
+                    $valB = $b->value('bibo:number');
+                    $valA = $valA !== null ? trim((string)$valA) : '';
+                    $valB = $valB !== null ? trim((string)$valB) : '';
+                    if (is_numeric($valA) && is_numeric($valB)) {
+                        $cmp = (int)$valA <=> (int)$valB;
+                    } else {
+                        $cmp = strnatcasecmp($valA, $valB);
+                    }
                 }
                 return $direction === 'desc' ? -$cmp : $cmp;
             });
@@ -383,69 +387,8 @@ if ($hierarchyGrouping->getLabel()) {
 
                 if ($currentHierarchy->getLabel() == 'Alphabetic Classification') {
                     /* RECUPERO LA PRIMA CLASSE PER IL TITOLO */
-                    $connection = $this->getHelperPluginManager()
-                        ->getServiceLocator()
-                        ->get('Omeka\Connection');
-
-                    static $rootCache = [];
-                    $firstClass = '';
-                    static $deweyHierarchyId = null;
-                    if ($deweyHierarchyId === null) {
-                        $deweyHierarchyId = $connection->fetchOne(
-                            'SELECT id FROM hierarchy WHERE label = :label LIMIT 1',
-                            ['label' => 'Dewey Classification']
-                        );
-                    }
-
-                    if ($deweyHierarchyId) {
-                        foreach ($item->itemSets() as $setRef) {
-                            $setId = $setRef->id();
-
-                            if (isset($rootCache[$setId])) {
-                                $firstClass = $rootCache[$setId];
-                                if ($firstClass) break;
-                                continue;
-                            }
-
-                            $groupingId = $connection->fetchOne(
-                                'SELECT id FROM hierarchy_grouping WHERE item_set_id = :item_set_id AND hierarchy_id = :hierarchy_id LIMIT 1',
-                                ['item_set_id' => $setId, 'hierarchy_id' => $deweyHierarchyId]
-                            );
-
-                            if (!$groupingId) {
-                                $rootCache[$setId] = null;
-                                continue;
-                            }
-
-                            $rootLabel = null;
-                            while ($groupingId) {
-                                $row = $connection->fetchAssociative(
-                                    'SELECT id, label, parent_grouping FROM hierarchy_grouping WHERE id = :id',
-                                    ['id' => $groupingId]
-                                );
-
-                                if (!$row) {
-                                    break;
-                                }
-
-                                if ((int)$row['parent_grouping'] === 0) {
-                                    $rootLabel = $row['label'] ?: '[Senza titolo]';
-                                    $this->logger()->info("Item {$item->id()} → Root trovato: {$rootLabel}");
-                                    break;
-                                }
-
-                                $groupingId = (int)$row['parent_grouping'];
-                            }
-
-                            $rootCache[$setId] = $rootLabel;
-                            if ($rootLabel) {
-                                $firstClass = $rootLabel;
-                                break;
-                            }
-                        }
-                    }
-
-                    if ($firstClass !== '') {
+                    $firstClass = $item->value('bibo:section', ['lang' => $valueLang]);
+                    if ($firstClass && $firstClass !== '') {
                         array_unshift($descriptions, $firstClass);
                     }
                     /* FINE RECUPERO PRIMA CLASSE */

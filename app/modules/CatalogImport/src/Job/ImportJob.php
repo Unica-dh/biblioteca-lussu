@@ -1,4 +1,5 @@
 <?php
+
 namespace CatalogImport\Job;
 
 use Omeka\Job\AbstractJob;
@@ -6,6 +7,8 @@ use RuntimeException;
 
 class ImportJob extends AbstractJob
 {
+    protected $deletedItemsCount = 0;
+
     protected function api()
     {
         return $this->getServiceLocator()->get('Omeka\ApiManager');
@@ -25,11 +28,48 @@ class ImportJob extends AbstractJob
     {
         $filePath = $this->getArg('filePath');
 
+        // Apri il file per leggere la prima riga di dati (dopo header)
+        $handle = fopen($filePath, 'r');
+        if (!$handle) {
+            $this->logger()->err('Impossibile aprire il file per lettura della sezione');
+            return;
+        }
+
+        // Salta gli header
+        $headers = fgetcsv($handle);
+        if ($headers === false) {
+            $this->logger()->err('File vuoto o non valido');
+            fclose($handle);
+            return;
+        }
+
+        // Leggi la prima riga dati utile
+        while (($data = fgetcsv($handle)) !== false) {
+            if (!empty(array_filter($data))) {
+                break;
+            }
+        }
+        fclose($handle);
+
+        if (empty($data) || !isset($data[2])) {
+            $this->logger()->err('Impossibile recuperare la sezione dalla prima riga');
+            return;
+        }
+
+        // Elimina la sezione recuperata
+        $sectionToClear = $data[2];
+        $this->deletedItemsCount = 0;
+
+        // Elimina la sezione
+        $this->clearSectionWithDb($sectionToClear);
+
+        // Continua con l'importazione
         $result = $this->processImportFile($filePath);
 
         if ($result['success']) {
             $this->logger()->info(sprintf(
-                'Job completato: importati %d record.',
+                'Job completato: eliminati %d record e importati %d record.',
+                $this->deletedItemsCount,
                 $result['imported']
             ));
         } else {
@@ -40,12 +80,84 @@ class ImportJob extends AbstractJob
         }
     }
 
+    protected function clearSectionWithDb(string $sectionLabel)
+    {
+        $connection = $this->getServiceLocator()->get('Omeka\Connection');
+        $hierarchyId = $connection->fetchOne('SELECT id FROM hierarchy WHERE label = ?', ['Dewey Classification']);
+
+        if (!$hierarchyId) {
+            $this->logger()->err("Gerarchia 'Dewey Classification' non trovata");
+            return;
+        }
+
+        $groupings = $connection->fetchAll(
+            'SELECT id, item_set_id, label FROM hierarchy_grouping
+             WHERE hierarchy_id = ?
+               AND label = ?
+               AND (parent_grouping IS NULL OR parent_grouping = 0)',
+            [$hierarchyId, $sectionLabel]
+        );
+
+        foreach ($groupings as $grouping) {
+            $this->deleteGroupingRecursiveDb((int) $grouping['id']);
+        }
+    }
+
+    protected function deleteGroupingRecursiveDb(int $groupingId)
+    {
+        $connection = $this->getServiceLocator()->get('Omeka\Connection');
+
+        // Ricorsione figli
+        $children = $connection->fetchAll(
+            'SELECT id FROM hierarchy_grouping WHERE parent_grouping = ?',
+            [$groupingId]
+        );
+        foreach ($children as $child) {
+            $this->deleteGroupingRecursiveDb((int) $child['id']);
+        }
+
+        // Recupera item_set_id associato
+        $itemSetId = $connection->fetchOne(
+            'SELECT item_set_id FROM hierarchy_grouping WHERE id = ?',
+            [$groupingId]
+        );
+
+        if ($itemSetId) {
+            // Trova gli item ids collegati
+            $itemIds = $connection->fetchAll(
+                'SELECT item_id FROM item_item_set WHERE item_set_id = ?',
+                [$itemSetId]
+            );
+            if ($itemIds) {
+                $idsList = implode(',', array_map(fn($r) => (int)$r['item_id'], $itemIds));
+
+                // 1. Cancella media collegati agli items
+                $connection->executeStatement("DELETE FROM media WHERE item_id IN ($idsList)");
+
+                // 2. Cancella items
+                $connection->executeStatement("DELETE FROM item WHERE id IN ($idsList)");
+
+                // Aggiorna il counter
+                $this->deletedItemsCount += count($itemIds);
+
+                // 3. Cancella pivot item_item_set
+                $connection->executeStatement("DELETE FROM item_item_set WHERE item_set_id = ?", [$itemSetId]);
+            }
+
+            // Cancella item_set
+            $connection->delete('item_set', ['id' => $itemSetId]);
+        }
+
+        // Cancella grouping
+        $connection->delete('hierarchy_grouping', ['id' => $groupingId]);
+    }
+
     protected function processImportFile($filePath)
     {
         $imported = 0;
         $errors = [];
         $itemSets = [];
-        
+
         try {
             $handle = fopen($filePath, 'r');
             if (!$handle) {
@@ -57,7 +169,7 @@ class ImportJob extends AbstractJob
             if ($headers === false) {
                 throw new RuntimeException('Il file sembra essere vuoto o non valido');
             }
-            
+
             // while (($data = fgetcsv($handle, 0, ';')) !== false) {
             while (($data = fgetcsv($handle)) !== false) {
                 try {
@@ -87,7 +199,8 @@ class ImportJob extends AbstractJob
                         'dewey_index' => $data[16],
                         'dewey_name' => $data[17],
                         'date' => $data[18],
-                        'inventory' => $data[19]
+                        'inventory' => $data[19],
+                        'section' => $data[2]
                     ];
 
                     $letter = !empty($data[12])
@@ -125,29 +238,27 @@ class ImportJob extends AbstractJob
 
                     $this->createItem($row, $itemSetId, $alphaItemSetId);
                     $imported++;
-    
                 } catch (\Exception $e) {
                     $errors[] = 'Riga ' . ($imported + 1) . ': ' . $e->getMessage();
                     $this->logger()->err('Errore durante l\'elaborazione di una riga: ' . $e->getMessage() . 'con dati: ' . json_encode($row));
                 }
             }
-    
+
             fclose($handle);
             @unlink($filePath);
-    
+
             return [
                 'success' => true,
                 'imported' => $imported,
                 'errors' => $errors,
                 'message' => sprintf('Importati %d elementi con %d errori', $imported, count($errors))
             ];
-    
         } catch (\Exception $e) {
             if (isset($handle) && is_resource($handle)) {
                 fclose($handle);
             }
             @unlink($filePath);
-    
+
             return [
                 'success' => false,
                 'imported' => $imported,
@@ -195,7 +306,7 @@ class ImportJob extends AbstractJob
                 ]],
                 "o:resource_template" => ["o:id" => $resourceTemplateId]
             ];
-            
+
             $response = $this->api()->create('item_sets', $itemSetData);
             $itemSet = $response->getContent();
         }
@@ -207,11 +318,11 @@ class ImportJob extends AbstractJob
             'hierarchy' => $hierarchyId,
             'label' => $class,
         ];
-        
+
         if ($parentClass !== null) {
             $searchParams['parent_grouping'] = $parentClass;
         }
-        
+
         $grouping = $this->api()->search('hierarchy_grouping', $searchParams)->getContent();
 
         if (count($grouping) > 0) {
@@ -224,14 +335,14 @@ class ImportJob extends AbstractJob
                 'label' => $class,
                 // 'position' => 1
             ];
-        
+
             if ($parentClass !== null) {
                 $data['parent_grouping'] = $parentClass;
             }
 
             $response = $this->api()->create('hierarchy_grouping', $data);
             $grouping = $response->getContent();
-            
+
             $groupingId = is_object($grouping) ? $grouping->id() : $grouping['id'];
         }
 
@@ -243,7 +354,7 @@ class ImportJob extends AbstractJob
         $connection = $this->getServiceLocator()->get('Omeka\Connection');
         $sql = 'SELECT id FROM hierarchy WHERE label = :label LIMIT 1';
         $id = $connection->fetchOne($sql, ['label' => $label]);
-    
+
         if ($id) {
             return (int) $id;
         }
@@ -255,29 +366,29 @@ class ImportJob extends AbstractJob
         $id = (int) $connection->lastInsertId();
 
         return $id;
-    }  
-    
+    }
+
     protected function getOrCreateHierarchy()
     {
         return $this->getOrCreateHierarchyByLabel('Dewey Classification');
     }
-    
+
     protected function getOrCreateAlphabeticHierarchy()
     {
         return $this->getOrCreateHierarchyByLabel('Alphabetic Classification');
-    }    
+    }
 
     protected function getOrCreateAlphabeticGrouping($class)
     {
         $itemSetId = $this->getOrCreateAlphabeticItemSet($class);
         $hierarchyId = $this->getOrCreateAlphabeticHierarchy();
-        
+
         $searchParams = [
             'hierarchy' => $hierarchyId,
             'item_set' => $itemSetId,
             'label' => $class,
         ];
-        
+
         $grouping = $this->api()->search('hierarchy_grouping', $searchParams)->getContent();
         if (!count($grouping) > 0) {
             $data = [
@@ -285,7 +396,7 @@ class ImportJob extends AbstractJob
                 'item_set' => $itemSetId,
                 'label' => $class,
             ];
-        
+
             $this->api()->create('hierarchy_grouping', $data);
         }
 
@@ -381,6 +492,11 @@ class ImportJob extends AbstractJob
                 'type' => 'literal',
                 'property_id' => $this->getPropertyId('dcterms:source'),
                 '@value' => $row['inventory']
+            ]],
+            'bibo:section' => [[
+                'type' => 'literal',
+                'property_id' => $this->getPropertyId('bibo:section'),
+                '@value' => $row['section']
             ]]
         ];
 
@@ -397,7 +513,7 @@ class ImportJob extends AbstractJob
             ['o:id' => $alphaItemSetId]
         ];
         $itemData['o:resource_template'] = ["o:id" => $this->getResourceTemplateId('Record')];
-        
+
         $item = $this->api()->create('items', $itemData);
 
         if ($item) {
@@ -452,26 +568,26 @@ class ImportJob extends AbstractJob
                 $existing_images[] = $imagePath;
             }
         }
-        
+
         if (empty($existing_images)) {
             // $this->logger()->err("File immagine per ID $imageID non trovati");
             return null;
         }
-    
+
         try {
             foreach ($existing_images as $imagePath) {
                 $imageFileName = basename($imagePath);
                 $tempFileFactory = $services->get('Omeka\File\TempFileFactory');
                 $entityManager = $services->get('Omeka\EntityManager');
                 $errorStore = new \Omeka\Stdlib\ErrorStore();
-                
+
                 // Crea un file temporaneo
                 $tempFile = $tempFileFactory->build();
                 $tempPath = tempnam(sys_get_temp_dir(), 'omeka_');
                 copy($imagePath, $tempPath);
                 $tempFile->setTempPath($tempPath);
                 $tempFile->setSourceName(basename($imagePath));
-                
+
                 // Crea la richiesta API corretta
                 $request = new \Omeka\Api\Request('create', 'media');
                 $request->setContent([
@@ -479,18 +595,18 @@ class ImportJob extends AbstractJob
                     'o:item' => ['o:id' => $itemId],
                     'file_index' => 0
                 ]);
-                
+
                 // Crea il media
                 $media = new \Omeka\Entity\Media();
                 $media->setIngester('upload');
                 $media->setRenderer('file');
                 $media->setSource($imageFileName);
-                
+
                 // Imposta la data di creazione
                 $now = new \DateTime();
                 $media->setCreated($now);
                 $media->setModified($now);
-                
+
                 // Imposta l'owner (utente corrente o amministratore)
                 $auth = $services->get('Omeka\AuthenticationService');
                 $user = $auth->getIdentity();
@@ -503,56 +619,57 @@ class ImportJob extends AbstractJob
                         $media->setOwner($user);
                     }
                 }
-                
+
                 // Imposta l'item
                 $item = $entityManager->find('Omeka\Entity\Item', $itemId);
                 if (!$item) {
                     throw new \Exception("Item con ID $itemId non trovato");
                 }
                 $media->setItem($item);
-                
+
                 // Inizia una transazione
                 $entityManager->beginTransaction();
-                
+
                 try {
                     $tempFile->mediaIngestFile($media, $request, $errorStore, true);
                     $entityManager->persist($media);
                     $entityManager->flush();
                     $entityManager->commit();
-                    
+
                     // $this->logger()->info(sprintf(
                     //     'Media creato con successo (ID: %d) per l\'item %d',
                     //     $media->getId(),
                     //     $itemId
                     // ));
-                    
+
                 } catch (\Exception $e) {
                     $entityManager->rollback();
                     throw $e;
                 }
             }
-            
         } catch (\Exception $e) {
             $this->logger()->err(sprintf(
                 'Errore durante la creazione del media: %s',
                 $e->getMessage()
             ));
             $this->logger()->err("Stack trace: " . $e->getTraceAsString());
-            
+
             // Ricrea l'EntityManager se è stato chiuso
-            if ($e instanceof \Doctrine\ORM\ORMException && 
-                strpos($e->getMessage(), 'closed') !== false) {
+            if (
+                $e instanceof \Doctrine\ORM\ORMException &&
+                strpos($e->getMessage(), 'closed') !== false
+            ) {
                 $services->get('Omeka\EntityManager')->getConnection()->connect();
             }
         }
-        
+
         return null;
     }
 
     protected function getPropertyId($term)
     {
         static $properties = [];
-        
+
         if (!isset($properties[$term])) {
             $response = $this->api()->search('properties', ['term' => $term]);
             $content = $response->getContent();
@@ -562,7 +679,7 @@ class ImportJob extends AbstractJob
                 $properties[$term] = 1;
             }
         }
-        
+
         return $properties[$term];
     }
 
@@ -571,7 +688,7 @@ class ImportJob extends AbstractJob
         $response = $this->api()->search('resource_templates', [
             'label' => $templateLabel
         ]);
-        
+
         if (count($response->getContent()) > 0) {
             return $response->getContent()[0]->id();
         }
