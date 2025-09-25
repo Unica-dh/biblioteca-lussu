@@ -62,6 +62,18 @@
             "label": "Creator"
         },
         {
+            "o:alternate_label": "Titolo Alternativo all'autore",
+            "o:alternate_comment": "Parte del titolo da utilizzare per l'ordinamento per autore in caso questo manchi.",
+            "o:is_required": false,
+            "o:is_private": false,
+            "o:default_lang": null,
+            "data_types": [],
+            "vocabulary_namespace_uri": "http:\/\/purl.org\/dc\/terms\/",
+            "vocabulary_label": "Dublin Core",
+            "local_name": "alternative",
+            "label": "Alternative Title"
+        },
+        {
             "o:alternate_label": "Esemplare",
             "o:alternate_comment": "Particolarit\u00e0 dell'esemplare.",
             "o:is_required": false,
@@ -120,6 +132,18 @@
             "vocabulary_label": "Dublin Core",
             "local_name": "source",
             "label": "Source"
+        },
+        {
+            "o:alternate_label": "Sezione",
+            "o:alternate_comment": "Prima classificazione",
+            "o:is_required": false,
+            "o:is_private": false,
+            "o:default_lang": null,
+            "data_types": [],
+            "vocabulary_namespace_uri": "http:\/\/purl.org\/ontology\/bibo\/",
+            "vocabulary_label": "Bibliographic Ontology",
+            "local_name": "section",
+            "label": "section"
         }
     ],
     "o:title_property": {

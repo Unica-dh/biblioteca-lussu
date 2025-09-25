@@ -20,10 +20,10 @@ $form->prepare();
     </a>
 </div>
 
-<?php echo $this->pageTitle('Importa Catalogo', 1, 'Importa Catalogo'); ?>
+<!-- <?php echo $this->pageTitle('Importa Catalogo', 1, 'Importa Catalogo'); ?> -->
 
 <div class="omeka-page-content">
-    <div class="container">
+    <div class="">
         <div class="preview-block">
             <?= $this->form()->openTag($form) ?>
 
@@ -52,6 +52,7 @@ $form->prepare();
                                 <li>Ogni riga successiva deve avere lo stesso numero di colonne definiti nella prima riga.</li>
                                 <li>I valori di testo possono essere racchiusi tra virgolette doppie, per permettere la presenza di virgole o caratteri speciali all’interno dei campi.</li>
                                 <li>Il file deve essere salvato in formato CSV standard con codifica UTF-8 e deve usare la virgola (<code>,</code>) come delimitatore dei campi.</li>
+                                <li><strong>IMPORTANTE:</strong> Importare una sezione alla volta, in quanto prima di reimportare tutto vengono eliminate le vecchie informazioni (Tutti gli item, itemset e hierarchy della sezione della prima riga del file).</li>
                             </ul>
                         </div>
                         <?= $this->formElementErrors($form->get('import_file')) ?>
@@ -66,6 +67,50 @@ $form->prepare();
 
                 <?= $this->form()->closeTag() ?>
             </div>
+
+        </div>
+    </div>
+
+    <div class="">
+        <div class="preview-block">
+
+            <form action="<?= $this->url('admin/catalog-import', ['action' => 'image-import']) ?>"
+                method="post"
+                enctype="multipart/form-data">
+
+                <div class="meta-group">
+                    <h4><?= $this->translate('Importa Archivio Immagini') ?></h4>
+                    <p class="explanation" style="margin-left: 10px;">
+                        <?= $this->translate('Carica un file ZIP contenente le immagini da importare.') ?>
+                    </p>
+
+                    <div class="field">
+                        <div class="field-meta">
+                            <label for="import-images-zip"><?= $this->translate('File ZIP immagini') ?></label>
+                        </div>
+                        <div class="inputs">
+                            <input type="file" id="import-images-zip" name="import_images_zip" class="file-input" accept=".zip" required />
+                            <div class="hint">
+                                <?= $this->translate('Seleziona un file ZIP contenente le immagini.') ?>
+                                <br><?= sprintf($this->translate('Dimensione massima: %s'), $this->getMaxFileSize()) ?>
+
+                                <ul>
+                                    <li>Le immagini devono avere il nome identico all'identificativo del record, susseguito da una lettera (es. 1a.jpg, 1b.jpg, 1c.jpg, ...).</li>
+                                    <li>Le immagini devono essere in formato JPG.</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="submit-actions">
+                        <button type="submit" class="submit-button" name="import_images_submit">
+                            <?= $this->translate('Importa Immagini') ?>
+                        </button>
+                    </div>
+                </div>
+
+            </form>
+
         </div>
     </div>
 
@@ -193,3 +238,4 @@ $form->prepare();
             }
         }
     </style>
+</div>
