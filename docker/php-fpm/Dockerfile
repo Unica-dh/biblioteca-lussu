@@ -26,7 +26,9 @@ RUN mkdir -p /var/log/php-fpm && chown -R www-data:www-data /var/log/php-fpm
 COPY opcache.ini /usr/local/etc/php/conf.d/opcache.ini
 COPY php-fpm.conf /usr/local/etc/php-fpm.d/www.conf
 
-COPY --from=composer:2 /usr/bin/composer /usr/local/bin/
+RUN curl -sS https://getcomposer.org/installer | php -- \
+    --install-dir=/usr/local/bin --filename=composer \
+&& composer --version
 
 EXPOSE 9000
 CMD ["php-fpm"]
