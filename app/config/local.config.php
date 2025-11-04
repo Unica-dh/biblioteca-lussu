@@ -35,4 +35,7 @@ return [
             'Omeka\File\Thumbnailer' => 'Omeka\File\Thumbnailer\ImageMagick',
         ],
     ],
+    'router' => [
+        'base_url' => '/biblioteca-lussu',
+    ],
 ];
