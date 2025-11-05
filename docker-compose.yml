@@ -12,11 +12,6 @@ services:
       - "${MYSQL_PORT:-3307}:3306"
     volumes:
       - ./.data/database:/var/lib/mysql
-    healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
-      interval: 5s
-      timeout: 10s
-      retries: 3
 
   php:
     build:
@@ -26,8 +21,10 @@ services:
       - "9000"
     container_name: bibliotecaemiliolussu_php-fpm
     restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-prod}
     volumes:
-      - ./biblioteca-lussu:/var/www/html/biblioteca-lussu
+      - ./biblioteca-lussu:/var/www/html${APP_ENV:+/biblioteca-lussu}
     depends_on:
       - mariadb
 
@@ -35,14 +32,17 @@ services:
     build:
       context: ./
       dockerfile: ./docker/apache/Dockerfile
+      args:
+        APP_ENV: ${APP_ENV:-prod}
     container_name: bibliotecaemiliolussu_apache
     restart: unless-stopped
     depends_on:
       - php
+    environment:
+      APP_ENV: ${APP_ENV:-prod}
+      APACHE_LOG_LEVEL: warn
+      APACHE_DOCUMENT_ROOT: /var/www/html/biblioteca-lussu
     ports:
       - "${APACHE_PORT:-8080}:80"
     volumes:
-      - ./biblioteca-lussu:/var/www/html/biblioteca-lussu
-    environment:
-      APACHE_LOG_LEVEL: warn
-      APACHE_DOCUMENT_ROOT: /var/www/html/biblioteca-lussu
+      - ./biblioteca-lussu:/var/www/html${APP_ENV:+/biblioteca-lussu}
