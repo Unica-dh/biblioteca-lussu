@@ -26,21 +26,26 @@ services:
       - "9000"
     container_name: bibliotecaemiliolussu_php-fpm
     restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-production}
     volumes:
-      - ./app:/var/www/html/app
+      - ./biblioteca-lussu:/var/www/html/biblioteca-lussu
     depends_on:
       - mariadb
 
-  bibliotecaemiliolussu:
+  apache:
     build:
       context: ./
-      dockerfile: ./docker/nginx/Dockerfile
-    container_name: bibliotecaemiliolussu_nginx
+      dockerfile: ./docker/apache/Dockerfile
+    container_name: bibliotecaemiliolussu_apache
     restart: unless-stopped
-    ports:
-      - "${NGINX_PORT:-8080}:80"
     depends_on:
       - php
+    ports:
+      - "${APACHE_PORT:-8080}:80"
     volumes:
-      - ./app:/var/www/html/app
-      - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf
+      - ./biblioteca-lussu:/var/www/html/biblioteca-lussu
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      APACHE_LOG_LEVEL: warn
+      APACHE_DOCUMENT_ROOT: /var/www/html/biblioteca-lussu

@@ -21,14 +21,14 @@ RUN apt-get update && apt-get install -y \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-RUN mkdir -p /var/log/php-fpm && chown -R www-data:www-data /var/log/php-fpm
-
-COPY opcache.ini /usr/local/etc/php/conf.d/opcache.ini
-COPY php-fpm.conf /usr/local/etc/php-fpm.d/www.conf
-
-RUN curl -sS https://getcomposer.org/installer | php -- \
-    --install-dir=/usr/local/bin --filename=composer \
+RUN php -r "copy('https://getcomposer.org/installer', 'composer-setup.php');" \
+&& php composer-setup.php --install-dir=/usr/local/bin --filename=composer \
+&& php -r "unlink('composer-setup.php');" \
 && composer --version
 
-EXPOSE 9000
+RUN mkdir -p /var/log/php-fpm && chown -R www-data:www-data /var/log/php-fpm
+
+COPY ./docker/php-fpm/opcache.ini /usr/local/etc/php/conf.d/opcache.ini
+COPY ./docker/php-fpm/php-fpm.conf /usr/local/etc/php-fpm.d/www.conf
+
 CMD ["php-fpm"]

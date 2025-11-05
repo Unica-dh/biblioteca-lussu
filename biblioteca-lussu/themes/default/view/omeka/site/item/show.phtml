@@ -1,0 +1,333 @@
+<?php
+
+$template = $item->resourceTemplate();
+if ($template && $template->label() === 'Record'):
+
+  // RIORDINAMENTO CAMPI
+  $metadata = $item->values();
+  $collocazione = $metadata['dcterms:description'] ?? [];
+  $nInv = $metadata['dcterms:source'] ?? [];
+  $authorList = $metadata['dcterms:creator'] ?? [];
+  $date = $metadata['dcterms:date'] ?? [];
+  $title = $metadata['dcterms:bibliographicCitation'] ?? [];
+  $esemplare = $metadata['dcterms:abstract'] ?? [];
+  $prec_coll = $metadata['bibo:shortDescription'] ?? [];
+  $id = $metadata['bibo:identifier'] ?? [];
+
+  unset($metadata['bibo:number']);
+  unset($metadata['dcterms:subject']);
+
+  $orderedMetadata = array_merge(
+    ['dcterms:description' => $collocazione],
+    ['dcterms:creator' => $authorList],
+    ['dcterms:date' => $date],
+    ['dcterms:bibliographicCitation' => $title],
+    ['dcterms:abstract' => $esemplare],
+    ['bibo:shortDescription' => $prec_coll],
+    ['dcterms:source' => $nInv],
+    ['bibo:identifier' => $id],
+    $metadata
+  );
+
+  $media = $item->media();
+
+
+  $translate = $this->plugin('translate');
+  $this->headLink()->appendStylesheet($this->assetUrl('css/resource-page-blocks.css', 'Omeka'));
+  $this->htmlElement('body')->appendAttribute('class', 'item resource show');
+  $filterLocale = (bool) $this->siteSetting('filter_locale_values');
+  $lang = $this->lang();
+  $valueLang = $filterLocale ? [$lang, ''] : null;
+?>
+  <!-- <?php echo $this->pageTitle($item->displayTitle(null, $valueLang), 2); ?> -->
+  <!-- <h3><?php echo $translate('Item'); ?></h3> -->
+  <?php $this->trigger('view.show.before'); ?>
+
+  <div class="hierarchy-row" style="display:flex;">
+
+    <!-- Stampare hierarchy menu -->
+    <div class="hierarchy-metadata" id="hierarchy-printer"></div>
+
+    <div class="hierarchy-items">
+
+      <!-- Stampare Immagini -->
+      <?php if ($media): ?>
+        <div class="media-gallery" style="display:flex; flex-wrap:wrap; gap:10px;">
+          <?php foreach ($media as $i => $m):
+            $thumbUrl = $m->thumbnailUrl('square');
+            $fullUrl = $m->originalUrl();
+            $alt = $m->altText() ?: $m->title() ?: 'Media item';
+          ?>
+            <img
+              src="<?php echo $thumbUrl; ?>"
+              data-full="<?php echo $fullUrl; ?>"
+              data-index="<?php echo $i; ?>"
+              alt="<?php echo htmlspecialchars($alt); ?>"
+              class="gallery-thumb"
+              style="width:150px; height:150px; object-fit:cover; border:1px solid #ccc; border-radius:4px; cursor:pointer;">
+          <?php endforeach; ?>
+        </div>
+
+        <div id="imageModal" class="modal">
+          <span class="close">&times;</span>
+          <img class="modal-content" id="modalImage">
+          <div class="caption" id="modalCaption"></div>
+          <a class="prev">&#10094;</a>
+          <a class="next">&#10095;</a>
+        </div>
+        <style>
+          .modal {
+            display: none;
+            position: fixed;
+            z-index: 9999;
+            padding-top: 60px;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            overflow: auto;
+            background-color: rgba(0, 0, 0, 0.9);
+          }
+
+          .modal-content {
+            display: block;
+            margin: auto;
+            max-width: 90%;
+            max-height: 80vh;
+          }
+
+          .caption {
+            margin: auto;
+            display: block;
+            width: 80%;
+            max-width: 700px;
+            text-align: center;
+            color: #ccc;
+            padding: 10px;
+          }
+
+          .close {
+            position: absolute;
+            top: 20px;
+            right: 35px;
+            color: #fff;
+            font-size: 40px;
+            font-weight: bold;
+            cursor: pointer;
+          }
+
+          .prev,
+          .next {
+            cursor: pointer;
+            position: absolute;
+            top: 50%;
+            color: white;
+            font-size: 40px;
+            font-weight: bold;
+            padding: 10px;
+            user-select: none;
+            transition: 0.3s;
+          }
+
+          .prev {
+            left: 10px;
+          }
+
+          .next {
+            right: 10px;
+          }
+
+          .prev:hover,
+          .next:hover,
+          .close:hover {
+            color: #bbb;
+          }
+        </style>
+        <script>
+          document.addEventListener("DOMContentLoaded", function() {
+            let modal = document.getElementById("imageModal");
+            let modalImg = document.getElementById("modalImage");
+            let captionText = document.getElementById("modalCaption");
+            let currentIndex = 0;
+
+            const thumbs = document.querySelectorAll(".gallery-thumb");
+
+            function showImage(index) {
+              if (index < 0) index = thumbs.length - 1;
+              if (index >= thumbs.length) index = 0;
+              currentIndex = index;
+
+              const img = thumbs[currentIndex];
+              modal.style.display = "block";
+              modalImg.src = img.getAttribute("data-full");
+            }
+
+            thumbs.forEach((thumb, i) => {
+              thumb.addEventListener("click", () => showImage(i));
+            });
+
+            // Close
+            document.querySelector(".close").onclick = () => {
+              modal.style.display = "none";
+            };
+
+            // Prev / Next
+            document.querySelector(".prev").onclick = () => {
+              showImage(currentIndex - 1);
+            };
+            document.querySelector(".next").onclick = () => {
+              showImage(currentIndex + 1);
+            };
+
+            // Esc key
+            document.addEventListener("keydown", (e) => {
+              if (modal.style.display === "block") {
+                if (e.key === "Escape") modal.style.display = "none";
+                if (e.key === "ArrowLeft") showImage(currentIndex - 1);
+                if (e.key === "ArrowRight") showImage(currentIndex + 1);
+              }
+            });
+          });
+        </script>
+      <?php endif; ?>
+
+      <!-- Stampare orderedMetadata  -->
+      <?php foreach ($orderedMetadata as $key => $field): ?>
+        <?php
+        $label = $field['alternate_label'];
+        $values = [];
+
+        foreach ($field['values'] as $value) {
+          $text = htmlspecialchars($value->value());
+
+          if ($key === 'dcterms:creator') {
+            // link autore
+            $slug = urlencode(strtolower($text));
+            $url = "/biblioteca-lussu/s/biblioteca-emilio-lussu/page/struttura-alfabetica?filter_author={$slug}";
+            $values[] = "<a href='{$url}'>{$text}</a>";
+          } elseif ($key === 'dcterms:date') {
+            // link anno (prendo solo le prime 4 cifre)
+            if (preg_match('/\d{4}/', $text, $matches)) {
+              $year = $matches[0];
+              $url = "/biblioteca-lussu/s/biblioteca-emilio-lussu/page/struttura-gerarchica?filter_date={$year}";
+              $values[] = "<a href='{$url}'>{$text}</a>";
+            } else {
+              $values[] = $text;
+            }
+          } else {
+            $values[] = $text;
+          }
+        }
+
+        $display = implode(' | ', $values);
+        ?>
+        <?php if ($label && $display): ?>
+          <p><strong><?php echo $label; ?>:</strong> <?php echo $display; ?></p>
+        <?php endif; ?>
+      <?php endforeach; ?>
+
+    </div>
+
+  </div>
+
+  <?php $this->trigger('view.show.after'); ?>
+
+  <div id="hierarchy-picker" style="display:none;">
+    <?php echo $this->resourcePageBlocks($item)->getBlocks(); ?>
+  </div>
+
+<?php else: ?>
+
+  <?php $translate = $this->plugin('translate');
+  $this->headLink()->appendStylesheet($this->assetUrl('css/resource-page-blocks.css', 'Omeka'));
+  $this->htmlElement('body')->appendAttribute('class', 'item resource show');
+  $filterLocale = (bool) $this->siteSetting('filter_locale_values');
+  $lang = $this->lang();
+  $valueLang = $filterLocale ? [$lang, ''] : null;
+  ?>
+  <?php echo $this->pageTitle($item->displayTitle(null, $valueLang), 2); ?>
+  <!-- <h3><?php echo $translate('Item'); ?></h3> -->
+  <?php $this->trigger('view.show.before'); ?>
+  <?php echo $this->resourcePageBlocks($item)->getBlocks(); ?>
+  <?php $this->trigger('view.show.after'); ?>
+
+<?php endif; ?>
+
+<style>
+  .hierarchy-list ul {
+    display: none;
+    /* chiude tutti i sotto-menu */
+    margin-left: 20px;
+  }
+
+  .hierarchy-list li.open>ul {
+    display: block;
+    /* mostra solo quelli aperti */
+  }
+
+  .toggle {
+    cursor: pointer;
+    font-weight: bold;
+    margin-right: 5px;
+  }
+
+  .hierarchy-list a.active {
+    color: #d33;
+    /* evidenzia il link attivo */
+    font-weight: bold;
+    text-decoration: underline;
+  }
+
+  #hierarchy-printer>.hierarchies>.property>dt {
+    display: none;
+  }
+</style>
+
+<script>
+  function elaborateHierarchy() {
+    // 1. Aggiungi toggle ai nodi con figli
+    document.querySelectorAll(".hierarchy-list li").forEach(function(li) {
+      if (li.querySelector("ul")) {
+        let toggle = document.createElement("span");
+        toggle.textContent = "+";
+        toggle.classList.add("toggle");
+        li.insertBefore(toggle, li.firstChild);
+
+        toggle.addEventListener("click", function() {
+          li.classList.toggle("open");
+          toggle.textContent = li.classList.contains("open") ? "–" : "+";
+        });
+      }
+    });
+
+    // 2. Trova link attivo tramite <b>
+    let activeLink = document.querySelector(".hierarchy-list b a");
+    if (activeLink) {
+      activeLink.classList.add("active");
+
+      // 3. Espandi tutti i genitori
+      let li = activeLink.closest("li");
+      while (li) {
+        li.classList.add("open");
+        let toggle = li.querySelector(".toggle");
+        if (toggle) toggle.textContent = "–";
+        li = li.parentElement.closest("li");
+      }
+    }
+  }
+
+  document.addEventListener("DOMContentLoaded", function() {
+    let picker = document.querySelector("#hierarchy-picker .hierarchies");
+    let printer = document.querySelector("#hierarchy-printer");
+
+    if (picker && printer) {
+      let clone = picker.cloneNode(true);
+      let firstul = clone.querySelector("ul");
+      if (firstul) firstul.remove();
+
+      printer.appendChild(clone);
+    }
+
+    elaborateHierarchy();
+  });
+</script>
