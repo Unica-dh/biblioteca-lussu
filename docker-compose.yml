@@ -26,8 +26,6 @@ services:
       - "9000"
     container_name: bibliotecaemiliolussu_php-fpm
     restart: unless-stopped
-    environment:
-      APP_ENV: ${APP_ENV:-production}
     volumes:
       - ./biblioteca-lussu:/var/www/html/biblioteca-lussu
     depends_on:
@@ -46,6 +44,5 @@ services:
     volumes:
       - ./biblioteca-lussu:/var/www/html/biblioteca-lussu
     environment:
-      APP_ENV: ${APP_ENV:-production}
       APACHE_LOG_LEVEL: warn
       APACHE_DOCUMENT_ROOT: /var/www/html/biblioteca-lussu
