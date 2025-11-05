@@ -1,4 +1,10 @@
 *.sql
 ./.data
 .data
-app/vendor
+biblioteca-lussu/vendor
+biblioteca-lussu/logs/*.log
+!biblioteca-lussu/logs/.gitkeep
+.env
+
+biblioteca-lussu/files
+!biblioteca-lussu/files/.gitkeep

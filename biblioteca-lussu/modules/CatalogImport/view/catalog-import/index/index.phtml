@@ -1,0 +1,241 @@
+<?php
+
+/**
+ * Vista per il form di importazione del catalogo
+ *
+ * @var \Laminas\View\Renderer\PhpRenderer $this
+ * @var \Laminas\Form\Form $form
+ */
+
+$this->htmlElement('body')->appendAttribute('class', 'catalog-import');
+$escape = $this->plugin('escapeHtml');
+$form->prepare();
+?>
+
+<?= $this->pageTitle($this->translate('Importa Catalogo')) ?>
+
+<div id="page-actions">
+    <a href="<?= $this->url('admin') ?>" class="button">
+        <?= $this->translate('Torna alla dashboard') ?>
+    </a>
+</div>
+
+<!-- <?php echo $this->pageTitle('Importa Catalogo', 1, 'Importa Catalogo'); ?> -->
+
+<div class="omeka-page-content">
+    <div class="">
+        <div class="preview-block">
+            <?= $this->form()->openTag($form) ?>
+
+            <div class="meta-group">
+                <h4><?= $this->translate('Importa Dati del Catalogo') ?></h4>
+                <p class="explanation" style="margin-left: 10px; ">
+                    <?= $this->translate('Carica un file CSV contenente i dati del catalogo. La prima riga deve contenere gli header delle colonne.') ?>
+                </p>
+
+                <div class="field">
+                    <div class="field-meta">
+                        <?= $this->formLabel($form->get('import_file')) ?>
+                    </div>
+                    <div class="inputs">
+                        <?= $this->formFile($form->get('import_file')->setAttributes([
+                            'id' => 'import-file',
+                            'class' => 'file-input',
+                            'accept' => '.csv',
+                        ])) ?>
+                        <div class="hint">
+                            <?= $this->translate('Seleziona un file CSV da importare.') ?>
+                            <br><?= sprintf($this->translate('Dimensione massima: %s'), $this->getMaxFileSize()) ?>
+
+                            <ul>
+                                <li>La prima riga del file deve contenere le intestazioni delle colonne, che identificano ciascun campo.</li>
+                                <li>Ogni riga successiva deve avere lo stesso numero di colonne definiti nella prima riga.</li>
+                                <li>I valori di testo possono essere racchiusi tra virgolette doppie, per permettere la presenza di virgole o caratteri speciali all’interno dei campi.</li>
+                                <li>Il file deve essere salvato in formato CSV standard con codifica UTF-8 e deve usare la virgola (<code>,</code>) come delimitatore dei campi.</li>
+                                <li><strong>IMPORTANTE:</strong> Importare una sezione alla volta, in quanto prima di reimportare tutto vengono eliminate le vecchie informazioni (Tutti gli item, itemset e hierarchy della sezione della prima riga del file).</li>
+                            </ul>
+                        </div>
+                        <?= $this->formElementErrors($form->get('import_file')) ?>
+                    </div>
+                </div>
+
+                <div class="submit-actions">
+                    <button type="submit" class="submit-button">
+                        <?= $this->translate('Importa') ?>
+                    </button>
+                </div>
+
+                <?= $this->form()->closeTag() ?>
+            </div>
+
+        </div>
+    </div>
+
+    <div class="">
+        <div class="preview-block">
+
+            <form action="<?= $this->url('admin/catalog-import', ['action' => 'image-import']) ?>"
+                method="post"
+                enctype="multipart/form-data">
+
+                <div class="meta-group">
+                    <h4><?= $this->translate('Importa Archivio Immagini') ?></h4>
+                    <p class="explanation" style="margin-left: 10px;">
+                        <?= $this->translate('Carica un file ZIP contenente le immagini da importare.') ?>
+                    </p>
+
+                    <div class="field">
+                        <div class="field-meta">
+                            <label for="import-images-zip"><?= $this->translate('File ZIP immagini') ?></label>
+                        </div>
+                        <div class="inputs">
+                            <input type="file" id="import-images-zip" name="import_images_zip" class="file-input" accept=".zip" required />
+                            <div class="hint">
+                                <?= $this->translate('Seleziona un file ZIP contenente le immagini.') ?>
+                                <br><?= sprintf($this->translate('Dimensione massima: %s'), $this->getMaxFileSize()) ?>
+
+                                <ul>
+                                    <li>Le immagini devono avere il nome identico all'identificativo del record, susseguito da una lettera (es. 1a.jpg, 1b.jpg, 1c.jpg, ...).</li>
+                                    <li>Le immagini devono essere in formato JPG.</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="submit-actions">
+                        <button type="submit" class="submit-button" name="import_images_submit">
+                            <?= $this->translate('Importa Immagini') ?>
+                        </button>
+                    </div>
+                </div>
+
+            </form>
+
+        </div>
+    </div>
+
+    <style>
+        /* Stili specifici per il modulo di importazione */
+        .omeka-page-content {
+            padding: 0 20px;
+            margin-top: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 0 15px;
+        }
+
+        .preview-block {
+            background: #fff;
+            padding: 30px;
+            border-radius: 4px;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+            margin-bottom: 30px;
+        }
+
+        .meta-group {
+            margin-bottom: 25px;
+        }
+
+        .meta-group h4 {
+            margin: 0 0 15px 0;
+            color: #333;
+            font-size: 1.3em;
+            font-weight: 500;
+        }
+
+        .explanation {
+            color: #666;
+            margin: 0 0 25px 0;
+            line-height: 1.5;
+        }
+
+        .field {
+            display: flex;
+            flex-wrap: wrap;
+            margin: 0 0 20px 0;
+        }
+
+        .field-meta {
+            width: 25%;
+            padding-right: 20px;
+            box-sizing: border-box;
+        }
+
+        .field-meta label {
+            font-weight: 600;
+            margin: 5px 0;
+            display: block;
+            color: #333;
+        }
+
+        .inputs {
+            width: 75%;
+            box-sizing: border-box;
+        }
+
+        .file-input {
+            width: 100%;
+            max-width: 400px;
+            margin: 5px 0 10px 0;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 3px;
+            background: #f9f9f9;
+        }
+
+        .hint {
+            color: #666;
+            font-size: 0.9em;
+            margin: 5px 0 0 0;
+            line-height: 1.4;
+        }
+
+        .submit-actions {
+            margin: 25px 0 0 0;
+            padding: 20px 0 0 0;
+            border-top: 1px solid #eee;
+            display: flex;
+            justify-content: flex-start;
+        }
+
+        .submit-button {
+            background-color: #1b5e20;
+            border: 1px solid #1b5e20;
+            color: white;
+            padding: 8px 16px;
+            border-radius: 3px;
+            cursor: pointer;
+            font-size: 1em;
+            transition: background-color 0.2s;
+        }
+
+        .submit-button:hover {
+            background-color: #2e7d32;
+            border-color: #2e7d32;
+        }
+
+        /* Stili per la visualizzazione degli errori */
+        .input-error {
+            color: #d32f2f;
+            font-size: 0.9em;
+            margin: 5px 0 0 0;
+        }
+
+        /* Responsive design */
+        @media (max-width: 768px) {
+
+            .field-meta,
+            .inputs {
+                width: 100%;
+                padding-right: 0;
+            }
+
+            .file-input {
+                max-width: 100%;
+            }
+        }
+    </style>
+</div>

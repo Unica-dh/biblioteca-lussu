@@ -1,0 +1,396 @@
+<?php
+
+use Omeka\Api\Exception\NotFoundException;
+
+$translate = $this->plugin('translate');
+$escape = $this->plugin('escapeHtml');
+$thumbnail = $this->plugin('thumbnail');
+
+$this->headLink()->appendStylesheet($this->assetUrl('css/hierarchy.css', 'Hierarchy'));
+
+// site item sets (per escludere item sets non assegnati al sito)
+$siteItemSets = $this->currentSite()->siteItemSets();
+$siteItemSetArray = [];
+foreach ($siteItemSets as $siteItemSet) {
+  $siteItemSetArray[] = $siteItemSet->itemSet()->id();
+}
+
+$filterLocale = (bool) $this->siteSetting('filter_locale_values');
+$lang = $this->lang();
+$valueLang = $filterLocale ? [$lang, ''] : null;
+
+// recupera tutti i groupings della gerarchia
+$allGroupings = $this->api()->search('hierarchy_grouping', [
+  'hierarchy' => $hierarchy->id(),
+  'sort_by' => 'position',
+])->getContent();
+?>
+<div class="hierarchy-row" style="display:flex;">
+  <div class="hierarchy-metadata">
+    <div class="hierarchy-filters">
+      <?php if ($this->siteSetting('hierarchy_show_label') && $hierarchy->getLabel()): ?>
+        <h2 class="hierarchy-label"><?= $escape($hierarchy->getLabel()); ?></h2>
+      <?php endif; ?>
+
+      <ul class="hierarchy-list">
+        <?php
+        $iterate = function ($groupings) use (&$iterate, $allGroupings, $valueLang, $siteItemSetArray) {
+          foreach ($groupings as $grouping) {
+            $groupingSet = $grouping['data']['itemSet'];
+            $groupingID = $grouping['data']['groupingID'];
+
+            if (empty($groupingSet)) {
+              $groupingName = $grouping['data']['label'] ?: $this->translate('[Untitled]');
+              $groupingObject = $this->api()->read('hierarchy_grouping', $groupingID)->getContent();
+              $itemSetCount = $this->hierarchyHelper()->itemSetCount($groupingObject, $allGroupings);
+              $itemSetShow = $this->siteSetting('hierarchy_show_count') ? "{$itemSetCount}" : '';
+              if ($itemSetCount !== null) {
+                echo '<li>' . $this->hyperlink($groupingName, $this->url('site/hierarchy', [
+                  'site-slug' => $this->currentSite()->slug(),
+                  'grouping-id' => $groupingID
+                ])) . $itemSetShow;
+              } elseif ($grouping['data']['label'] == 'privateHGset') {
+                echo '<li>' . $groupingName . ' (Private)';
+              } else {
+                echo '<li>' . $groupingName;
+              }
+            } else {
+              try {
+                $itemSet = $this->api()->read('item_sets', $groupingSet)->getContent();
+                if ($siteItemSetArray && !in_array($itemSet->id(), $siteItemSetArray)) {
+                  throw new NotFoundException;
+                }
+                $groupingObject = $this->api()->read('hierarchy_grouping', $groupingID)->getContent();
+                $itemSetCount = $this->siteSetting('hierarchy_show_count')
+                  ? $this->hierarchyHelper()->itemSetCount($groupingObject, $allGroupings) : '';
+                $groupingName = $grouping['data']['label'] ?: $itemSet->displayTitle(null, $valueLang);
+                if (!empty($groupingName)) {
+                  echo '<li>' . $this->hyperlink($groupingName, $this->url('site/hierarchy', [
+                    'site-slug' => $this->currentSite()->slug(),
+                    'grouping-id' => $groupingID
+                  ])) . $itemSetCount;
+                }
+              } catch (NotFoundException $e) {
+                $groupingName = $grouping['data']['label']
+                  ? $grouping['data']['label'] . $this->translate(' (Private)')
+                  : $this->translate('[Untitled] (Private)');
+                echo '<li>' . $groupingName;
+              }
+            }
+
+            if (isset($grouping['children'])) {
+              echo '<ul>';
+              $iterate($grouping['children']);
+              echo '</ul>';
+            }
+          }
+        };
+
+        $iterate($hierarchyData);
+        ?>
+      </ul>
+    </div>
+  </div>
+
+  <div class="hierarchy-items">
+    <?php
+    // costruzione lista item_set id collegati
+    $itemSetIds = [];
+    foreach ($allGroupings as $g) {
+      if ($g->getItemSet()) {
+        $itemSetIds[] = $g->getItemSet()->id();
+      }
+    }
+    $itemSetIds = array_unique($itemSetIds);
+
+    // parametri query/paginazione
+    $params = $this->params()->fromQuery();
+    $page = isset($params['page']) ? (int)$params['page'] : 1;
+
+    $allowedPerPage = [12, 25, 50, 100];
+    $perPage = isset($params['per_page']) ? (int)$params['per_page'] : 25;
+    if (!in_array($perPage, $allowedPerPage, true)) {
+      $perPage = 25;
+    }
+
+    $sortDefault = ($hierarchy->getLabel() == 'Alphabetic Classification') ? 'author' : 'number';
+    $sort = $params['sort'] ?? $sortDefault;
+    $direction = $params['direction'] ?? 'asc';
+
+    // 🔹 Aggiungiamo i filtri per property
+    $propertyFilters = [];
+    if (!empty($params['filter_date'])) {
+      $propertyFilters[] = [
+        'property' => 'dcterms:date',
+        'type' => 'in',
+        'text' => $params['filter_date'],
+      ];
+    }
+    if (!empty($params['filter_author'])) {
+      $propertyFilters[] = [
+        'property' => 'dcterms:creator',
+        'type' => 'in',
+        'text' => $params['filter_author'],
+      ];
+    }
+
+    // recupero TUTTI gli item della gerarchia (senza limite)
+    $searchParams = [
+      'site_id' => $this->currentSite()->id(),
+      'item_set_id' => $itemSetIds,
+      'per_page' => 0,
+      'fulltext_search' => $params['fulltext_search'] ?? null,
+    ];
+    if ($propertyFilters) {
+      $searchParams['property'] = $propertyFilters;
+    }
+
+    $responseAll = $this->api()->search('items', $searchParams);
+    $allItems = $responseAll->getContent();
+    $total = count($allItems);
+
+    // ordinamento custom
+    if ($sort === 'number') {
+      usort($allItems, function ($a, $b) use ($direction, $valueLang) {
+        // Primo ordinamento per bibo:section
+        $sectionA = $a->value('bibo:section', ['lang' => $valueLang]) ?: '';
+        $sectionB = $b->value('bibo:section', ['lang' => $valueLang]) ?: '';
+        $cmp = strnatcasecmp($sectionA, $sectionB);
+        if ($cmp === 0) {
+          // Se bibo:section è uguale, ordina per bibo:number
+          $valA = $a->value('bibo:number');
+          $valB = $b->value('bibo:number');
+          $valA = $valA !== null ? trim((string)$valA) : '';
+          $valB = $valB !== null ? trim((string)$valB) : '';
+          if (is_numeric($valA) && is_numeric($valB)) {
+            $cmp = (int)$valA <=> (int)$valB;
+          } else {
+            $cmp = strnatcasecmp($valA, $valB);
+          }
+        }
+        return $direction === 'desc' ? -$cmp : $cmp;
+      });
+    } elseif ($sort === 'author') {
+      usort($allItems, function ($a, $b) use ($direction, $valueLang) {
+        $authorA = $a->value('dcterms:creator', ['lang' => $valueLang]) ?: ($a->value('dcterms:alternative', ['lang' => $valueLang]) ?? '[Senza autore]');
+        $authorB = $b->value('dcterms:creator', ['lang' => $valueLang]) ?: ($b->value('dcterms:alternative', ['lang' => $valueLang]) ?? '[Senza autore]');
+        $cmp = strnatcasecmp($authorA, $authorB);
+        return $direction === 'desc' ? -$cmp : $cmp;
+      });
+    }
+
+    // paginazione manuale
+    $offset = ($page - 1) * $perPage;
+    $items = array_slice($allItems, $offset, $perPage);
+    ?>
+
+    <form method="GET" class="hierarchy-filters-form" style="margin-bottom:1rem;">
+      <div style="display:flex; gap:1rem; align-items:flex-end; flex-wrap:wrap;">
+
+        <div style="display:flex; flex-direction:column;">
+          <label for="fulltext_search"><?= $escape($this->translate('Ricerca testuale')); ?></label>
+          <input type="text" name="fulltext_search" id="fulltext_search"
+            value="<?= $escape($params['fulltext_search'] ?? ''); ?>"
+            placeholder="<?= $escape($this->translate('Cerca in tutti i campi')); ?>"
+            style="padding:0.4rem; min-width:200px;">
+        </div>
+
+        <div style="display:flex; flex-direction:column;">
+          <label for="filter_author"><?= $escape($this->translate('Autore')); ?></label>
+          <input type="text" name="filter_author" id="filter_author"
+            value="<?= $escape($params['filter_author'] ?? ''); ?>"
+            placeholder="<?= $escape($this->translate('Cerca per autore')); ?>"
+            style="padding:0.4rem; min-width:200px;">
+        </div>
+
+        <div style="display:flex; flex-direction:column;">
+          <label for="filter_date"><?= $escape($this->translate('Anno')); ?></label>
+          <input type="text" name="filter_date" id="filter_date"
+            value="<?= $escape($params['filter_date'] ?? ''); ?>"
+            placeholder="<?= $escape($this->translate('Cerca per anno')); ?>"
+            style="padding:0.4rem; min-width:120px;">
+        </div>
+
+      </div>
+      <div style="display:flex; gap:1rem; align-items:flex-end; flex-wrap:wrap;">
+
+        <div style="display:flex; flex-direction:column;">
+          <label for="sort"><?= $escape($this->translate('Ordinamento')); ?></label>
+          <select name="sort" id="sort" style="padding:0.4rem;">
+            <option value="number" <?= $sort === 'number' ? 'selected' : ''; ?>><?= $escape($this->translate('Topografico')); ?></option>
+            <option value="author" <?= $sort === 'author' ? 'selected' : ''; ?>><?= $escape($this->translate('Autore')); ?></option>
+          </select>
+        </div>
+
+        <div style="display:flex; flex-direction:column;">
+          <label for="direction"><?= $escape($this->translate('Direzione')); ?></label>
+          <select name="direction" id="direction" style="padding:0.4rem;">
+            <option value="asc" <?= $direction === 'asc'  ? 'selected' : ''; ?>><?= $escape($this->translate('Crescente')); ?></option>
+            <option value="desc" <?= $direction === 'desc' ? 'selected' : ''; ?>><?= $escape($this->translate('Decrescente')); ?></option>
+          </select>
+        </div>
+
+        <div style="display:flex; flex-direction:column;">
+          <label for="per_page"><?= $escape($this->translate('Risultati per pagina')); ?></label>
+          <select name="per_page" id="per_page" style="padding:0.4rem;">
+            <?php foreach ($allowedPerPage as $pp): ?>
+              <option value="<?= $pp; ?>" <?= ($perPage === $pp) ? 'selected' : ''; ?>><?= $pp; ?></option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+
+        <div style="display:flex; flex-direction:column;">
+          <label>&nbsp;</label>
+          <div style="display:flex; gap:0.5rem;">
+            <button type="submit" style="padding:0.5rem 1rem;"><?= $escape($this->translate('Applica')); ?></button>
+            <button type="button"
+              onclick="window.location.href='<?= $this->url(null, [], ['query' => []], true); ?>'"
+              style="padding:0.5rem 1rem; background:#eee; border:1px solid #ccc; border-radius:4px;">
+              <?= $escape($this->translate('Ripristina')); ?>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <?php
+      $exclude = ['sort', 'direction', 'fulltext_search', 'per_page', 'page', 'filter_date', 'filter_author'];
+      foreach ($params as $k => $v) {
+        if (!in_array($k, $exclude, true)) {
+          echo '<input type="hidden" name="' . $escape($k) . '" value="' . $escape($v) . '">';
+        }
+      }
+      ?>
+    </form>
+
+    <h3><?= $escape($this->translate('Totale risultati:')) . ' ' . (int)$total; ?></h3>
+
+    <div class="browse-controls" style="margin-bottom:1rem;">
+      <?php echo $this->pagination(null, $total, $page, $perPage); ?>
+    </div>
+
+    <ul class="resource-list">
+      <?php
+      $headingTerm = $this->siteSetting('browse_heading_property_term');
+      $bodyTerm = $this->siteSetting('browse_body_property_term');
+
+      foreach ($items as $item):
+        $heading = $headingTerm
+          ? $item->value($headingTerm, ['default' => $this->translate('[Untitled]'), 'lang' => $valueLang])
+          : $item->displayTitle(null, $valueLang);
+
+        $body = $bodyTerm
+          ? $item->value($bodyTerm, ['lang' => $valueLang])
+          : $item->displayDescription(null, $valueLang);
+
+        $author = $item->value('dcterms:creator', ['lang' => $valueLang]);
+        $descriptions = $item->value('dcterms:description', ['all' => true, 'lang' => $valueLang]);
+        $esemplare = $item->value('dcterms:abstract', ['all' => true, 'lang' => $valueLang]);
+
+        /* RECUPERO LA PRIMA CLASSE PER IL TITOLO */
+        $firstClass = $item->value('bibo:section', ['lang' => $valueLang]);
+        if ($firstClass && $firstClass !== '') {
+          array_unshift($descriptions, $firstClass);
+        }
+        /* FINE RECUPERO PRIMA CLASSE */
+
+        $linkContent = sprintf(
+          '%s%s%s<span class="resource-name">%s</span>%s',
+          $thumbnail($item, 'square'),
+          $author ? '<div class="resource-author">' . $escape($author) . '</div>' : '',
+          !empty($descriptions)
+            ? '<div class="resource-descriptions">' . implode(' | ', array_map(function ($d) use ($escape) {
+              return $escape($d);
+            }, $descriptions)) . '</div>'
+            : '',
+          $escape($heading),
+          !empty($esemplare)
+            ? '<div class="resource-descriptions">' . implode(' | ', array_map(function ($e) use ($escape) {
+              return $escape($e);
+            }, $esemplare)) . '</div>'
+            : ''
+        );
+
+        echo '<li class="item resource">';
+        echo $item->linkRaw($linkContent, null, ['class' => 'resource-link']);
+        echo '</li>';
+      endforeach;
+      ?>
+    </ul>
+
+    <div class="browse-controls" style="margin-top:1rem;">
+      <?php echo $this->pagination(null, $total, $page, $perPage); ?>
+    </div>
+  </div>
+</div>
+
+<style>
+  .hierarchy-list ul {
+    display: none;
+    margin-left: 20px;
+  }
+
+  .hierarchy-list li.open>ul {
+    display: block;
+  }
+
+  .toggle {
+    cursor: pointer;
+    font-weight: bold;
+    margin-right: 5px;
+  }
+
+  .hierarchy-list a.active {
+    color: #d33;
+    font-weight: bold;
+    text-decoration: underline;
+  }
+
+  .resource-author {
+    font-size: 0.9em;
+    font-style: italic;
+    color: #555;
+    margin-bottom: 2px;
+  }
+
+  .resource-descriptions {
+    font-size: 0.85em;
+    color: #666;
+    margin-bottom: 3px;
+  }
+</style>
+
+<script>
+  document.addEventListener("DOMContentLoaded", function() {
+    document.querySelectorAll(".hierarchy-list li").forEach(function(li) {
+      if (li.querySelector("ul")) {
+        let toggle = document.createElement("span");
+        toggle.textContent = "+";
+        toggle.classList.add("toggle");
+        li.insertBefore(toggle, li.firstChild);
+        toggle.addEventListener("click", function() {
+          li.classList.toggle("open");
+          toggle.textContent = li.classList.contains("open") ? "–" : "+";
+        });
+      }
+    });
+
+    let currentPath = window.location.pathname;
+    let activeLink = null;
+    document.querySelectorAll(".hierarchy-list a").forEach(function(a) {
+      if (a.getAttribute("href") === currentPath) {
+        a.classList.add("active");
+        activeLink = a;
+      }
+    });
+
+    if (activeLink) {
+      let li = activeLink.closest("li");
+      while (li) {
+        li.classList.add("open");
+        let toggle = li.querySelector(".toggle");
+        if (toggle) toggle.textContent = "–";
+        li = li.parentElement.closest("li");
+      }
+    }
+  });
+</script>

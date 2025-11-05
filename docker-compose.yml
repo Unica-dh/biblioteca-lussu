@@ -1,28 +1,48 @@
 services:
-  mysql:
-    build:
-      context: ./docker/mysql
-      dockerfile: Dockerfile
+  mariadb:
+    image: mariadb:${MARIADB_VERSION:-11.4}
+    container_name: bibliotecaemiliolussu_mariadb
+    restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: password
-      MYSQL_DATABASE: test_database
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+    ports:
+      - "${MYSQL_PORT:-3307}:3306"
     volumes:
       - ./.data/database:/var/lib/mysql
+
   php:
     build:
-      context: ./docker/php-fpm
-      dockerfile: Dockerfile
+      context: ./
+      dockerfile: ./docker/php-fpm/Dockerfile
+    expose:
+      - "9000"
+    container_name: bibliotecaemiliolussu_php-fpm
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-prod}
     volumes:
-      - ./app:/var/www/html/app
+      - ./biblioteca-lussu:/var/www/html${APP_ENV:+/biblioteca-lussu}
     depends_on:
-      - mysql
-  nginx:
+      - mariadb
+
+  apache:
     build:
-      dockerfile: ./docker/nginx/Dockerfile
-    ports:
-      - "17500:80"
+      context: ./
+      dockerfile: ./docker/apache/Dockerfile
+      args:
+        APP_ENV: ${APP_ENV:-prod}
+    container_name: bibliotecaemiliolussu_apache
+    restart: unless-stopped
     depends_on:
       - php
+    environment:
+      APP_ENV: ${APP_ENV:-prod}
+      APACHE_LOG_LEVEL: warn
+      APACHE_DOCUMENT_ROOT: /var/www/html/biblioteca-lussu
+    ports:
+      - "${APACHE_PORT:-8080}:80"
     volumes:
-      - ./app:/var/www/html/app
-      - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf
+      - ./biblioteca-lussu:/var/www/html${APP_ENV:+/biblioteca-lussu}
