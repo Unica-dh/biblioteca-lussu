@@ -62,11 +62,16 @@ class ImportImagesJob extends AbstractJob
                 continue;
             }
 
-            // es. "13a" → "13"
-            $identifier = pathinfo($file->getFilename(), PATHINFO_FILENAME);
-            $numericId = preg_replace('/[^0-9]/', '', $identifier);
+            // ---- IDENTIFICATIVO SECONDO REGOLE RICHIESTE ----
+            $filenameNoExt = pathinfo($file->getFilename(), PATHINFO_FILENAME);
 
-            if (!$numericId) {
+            // prendi solo la parte prima del primo "-"
+            $identifier = explode('-', $filenameNoExt)[0];
+
+            // mantieni solo numeri e lettere
+            $identifier = preg_replace('/[^0-9A-Za-z]/', '', $identifier);
+
+            if (!$identifier) {
                 $this->logger()->warn("Nome file non valido: " . $file->getFilename());
                 $skipped++;
                 continue;
@@ -77,13 +82,13 @@ class ImportImagesJob extends AbstractJob
                 'property' => [[
                     'property' => 'dcterms:identifier',
                     'type' => 'eq',
-                    'text' => $numericId
+                    'text' => $identifier
                 ]]
             ]);
             $items = $response->getContent();
 
             if (empty($items)) {
-                $this->logger()->warn("Nessun item trovato per identifier $numericId");
+                $this->logger()->warn("Nessun item trovato per identifier $identifier");
                 $skipped++;
                 continue;
             }
